@@ -1,0 +1,222 @@
+/* ==========================================================
+   ClockInEDU - custom styles (loaded after Bootstrap 5)
+   ========================================================== */
+
+:root {
+  /* Palette */
+  --ci-ink: #14304a;        /* navbar, headings */
+  --ci-ink-soft: #3b5266;   /* secondary text */
+  --ci-teal: #0e7c86;       /* primary actions */
+  --ci-teal-dark: #0a5f67;
+  --ci-punch: #f5b335;      /* "clocked in" highlight */
+  --ci-surface: #f3f5f7;    /* page background */
+  --ci-card: #ffffff;
+  --ci-border: #d9e0e6;
+  --ci-success: #2e8b57;
+  --ci-danger: #c8423b;
+
+  /* Type */
+  --ci-font-heading: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ci-font-body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  /* Shape */
+  --ci-radius: 0.5rem;
+
+  /* Map our tokens onto Bootstrap's variables */
+  --bs-body-font-family: var(--ci-font-body);
+  --bs-body-color: #1b2733;
+  --bs-body-bg: var(--ci-surface);
+  --bs-primary: var(--ci-teal);
+  --bs-primary-rgb: 14, 124, 134;
+  --bs-link-color: var(--ci-teal);
+  --bs-link-hover-color: var(--ci-teal-dark);
+  --bs-border-color: var(--ci-border);
+  --bs-border-radius: var(--ci-radius);
+}
+
+/* ---------- Typography ---------- */
+h1, h2, h3, h4, h5, h6,
+.navbar-brand {
+  font-family: var(--ci-font-heading);
+  color: var(--ci-ink);
+  letter-spacing: -0.01em;
+}
+
+h1 { font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem); }
+h2 { font-size: clamp(1.4rem, 1.2rem + 1vw, 1.9rem); }
+
+p, li { max-width: 70ch; }
+td p, th p, .card p, .card li { max-width: none; }
+
+/* ---------- Accessibility ---------- */
+:focus-visible {
+  outline: 3px solid var(--ci-punch);
+  outline-offset: 2px;
+}
+
+.skip-link {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 2000;
+  background: var(--ci-card);
+  padding: 0.5rem 1rem;
+  border-radius: var(--ci-radius);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+/* ---------- Navbar ---------- */
+.navbar-clockin {
+  background-color: var(--ci-ink);
+}
+
+.navbar-clockin .navbar-brand {
+  color: #fff;
+  font-weight: 700;
+}
+
+.navbar-clockin .brand-in {
+  color: var(--ci-punch);
+}
+
+.navbar-clockin .nav-link {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.navbar-clockin .nav-link:hover,
+.navbar-clockin .nav-link:focus {
+  color: #fff;
+}
+
+.navbar-clockin .navbar-text {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.navbar-clockin .navbar-toggler {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.navbar-clockin .navbar-toggler-icon {
+  filter: invert(1);
+}
+
+/* ---------- Buttons ---------- */
+.btn-primary {
+  --bs-btn-bg: var(--ci-teal);
+  --bs-btn-border-color: var(--ci-teal);
+  --bs-btn-hover-bg: var(--ci-teal-dark);
+  --bs-btn-hover-border-color: var(--ci-teal-dark);
+  --bs-btn-active-bg: var(--ci-teal-dark);
+  --bs-btn-active-border-color: var(--ci-teal-dark);
+  --bs-btn-disabled-bg: var(--ci-teal);
+  --bs-btn-disabled-border-color: var(--ci-teal);
+}
+
+.btn-punch {
+  --bs-btn-color: var(--ci-ink);
+  --bs-btn-bg: var(--ci-punch);
+  --bs-btn-border-color: var(--ci-punch);
+  --bs-btn-hover-color: var(--ci-ink);
+  --bs-btn-hover-bg: #e5a21f;
+  --bs-btn-hover-border-color: #e5a21f;
+  --bs-btn-active-color: var(--ci-ink);
+  --bs-btn-active-bg: #e5a21f;
+  font-weight: 600;
+}
+
+/* ---------- Cards ---------- */
+.card {
+  background: var(--ci-card);
+  border: 1px solid var(--ci-border);
+  box-shadow: none;
+}
+
+.card-header {
+  background: transparent;
+  font-family: var(--ci-font-heading);
+  font-weight: 500;
+}
+
+/* ---------- Tables ---------- */
+.table > :not(caption) > * > * {
+  vertical-align: middle;
+}
+
+.table-responsive {
+  border: 1px solid var(--ci-border);
+  border-radius: var(--ci-radius);
+  background: var(--ci-card);
+}
+
+/* ---------- Status badges (logs, risk levels) ---------- */
+.badge-status-pending  { background-color: #fff3d6; color: #7a5600; }
+.badge-status-approved { background-color: #dff3e7; color: #1e6b41; }
+.badge-status-rejected { background-color: #fbe3e1; color: #9b2c26; }
+
+.badge-risk-low    { background-color: #dff3e7; color: #1e6b41; }
+.badge-risk-medium { background-color: #fff3d6; color: #7a5600; }
+.badge-risk-high   { background-color: #fbe3e1; color: #9b2c26; }
+
+/* ---------- Clock-in state (student dashboard) ---------- */
+.clock-panel {
+  border-left: 6px solid var(--ci-border);
+}
+
+.clock-panel.is-clocked-in {
+  border-left-color: var(--ci-punch);
+}
+
+.clock-timer {
+  font-family: var(--ci-font-heading);
+  font-size: 2.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ci-ink);
+}
+
+/* ---------- Progress bar ---------- */
+.progress {
+  height: 1.25rem;
+  background-color: #e3e9ee;
+}
+
+.progress-bar {
+  background-color: var(--ci-teal);
+}
+
+/* ---------- Forms ---------- */
+.form-label {
+  font-weight: 600;
+  color: var(--ci-ink-soft);
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--ci-teal);
+  box-shadow: 0 0 0 0.2rem rgba(14, 124, 134, 0.2);
+}
+
+/* Auth pages (login / register) */
+.auth-card {
+  max-width: 440px;
+  margin: 2rem auto;
+}
+
+/* ---------- Footer ---------- */
+.site-footer {
+  color: var(--ci-ink-soft);
+  border-top: 1px solid var(--ci-border);
+}
+
+/* ---------- Loading state for async buttons ---------- */
+.btn.is-loading {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+/* ---------- Prevent horizontal scroll on small screens ---------- */
+img, canvas, svg {
+  max-width: 100%;
+}

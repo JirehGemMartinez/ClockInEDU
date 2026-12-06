@@ -1,14 +1,28 @@
 import json
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import AnonymousUser, User
 from django.core.cache import cache
-from django.test import Client, TestCase
+from django.http import JsonResponse
+from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
+from .middleware import RBACMiddleware
 from .models import UserProfile
+from .permissions import (
+    ALL_PERMISSIONS,
+    ROLE_PERMISSIONS,
+    has_permission,
+    permission_required,
+    role_required,
+)
 from .roles import (
-    get_user_role,
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+    ROLE_FACULTY_ADVISER,
+    ROLE_SYSTEM_ADMIN,
+    VALID_ROLES,
     get_role_display,
+    get_user_role,
     has_role,
     is_valid_role,
 )
@@ -427,3 +441,200 @@ class RoleIdentificationTests(TestCase):
         self.assertIsNone(
             get_user_role(None)
         )
+
+class RBACMiddlewareTests(TestCase):
+
+    def setUp(self):
+        self.factory = RequestFactory()
+
+        self.middleware = RBACMiddleware(
+            lambda request: JsonResponse({"success": True})
+        )
+
+        self.student = self.create_user(
+            "rbac_student",
+            "student",
+        )
+
+        self.mentor = self.create_user(
+            "rbac_mentor",
+            "industry_mentor",
+        )
+
+        self.adviser = self.create_user(
+            "rbac_adviser",
+            "faculty_adviser",
+        )
+
+        self.admin = self.create_user(
+            "rbac_admin",
+            "system_admin",
+        )
+
+    def create_user(self, username, role):
+        user = User.objects.create_user(
+            username=username,
+            password="OJT_TestPassword_2026!",
+        )
+
+        UserProfile.objects.create(
+            user=user,
+            role=role,
+        )
+
+        return user
+
+    def check_access(self, user, protected_view):
+        request = self.factory.get("/protected/")
+        request.user = user
+
+        return self.middleware.process_view(
+            request,
+            protected_view,
+            (),
+            {},
+        )
+
+    def test_anonymous_user_is_denied(self):
+
+        @role_required("student")
+        def protected_view(request):
+            return JsonResponse({"success": True})
+
+        response = self.check_access(
+            AnonymousUser(),
+            protected_view,
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_user_without_profile_is_denied(self):
+        user = User.objects.create_user(
+            username="rbac_unassigned",
+            password="OJT_TestPassword_2026!",
+        )
+
+        @role_required("student")
+        def protected_view(request):
+            return JsonResponse({"success": True})
+
+        response = self.check_access(
+            user,
+            protected_view,
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_wrong_role_is_denied(self):
+
+        @role_required("industry_mentor")
+        def mentor_view(request):
+            return JsonResponse({"success": True})
+
+        response = self.check_access(
+            self.student,
+            mentor_view,
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_correct_role_is_allowed(self):
+
+        @role_required("student")
+        def student_view(request):
+            return JsonResponse({"success": True})
+
+        response = self.check_access(
+            self.student,
+            student_view,
+        )
+
+        self.assertIsNone(response)
+
+    def test_multiple_allowed_roles(self):
+
+        @role_required("industry_mentor", "faculty_adviser")
+        def review_view(request):
+            return JsonResponse({"success": True})
+
+        mentor_response = self.check_access(
+            self.mentor,
+            review_view,
+        )
+
+        adviser_response = self.check_access(
+            self.adviser,
+            review_view,
+        )
+
+        student_response = self.check_access(
+            self.student,
+            review_view,
+        )
+
+        self.assertIsNone(mentor_response)
+        self.assertIsNone(adviser_response)
+        self.assertEqual(student_response.status_code, 403)
+
+    def test_mentor_can_approve_attendance(self):
+
+        @permission_required("attendance.approve")
+        def approve_attendance(request):
+            return JsonResponse({"success": True})
+
+        response = self.check_access(
+            self.mentor,
+            approve_attendance,
+        )
+
+        self.assertIsNone(response)
+
+    def test_student_cannot_approve_attendance(self):
+
+        @permission_required("attendance.approve")
+        def approve_attendance(request):
+            return JsonResponse({"success": True})
+
+        response = self.check_access(
+            self.student,
+            approve_attendance,
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_permission_lookup(self):
+        self.assertTrue(
+            has_permission(
+                self.student,
+                "attendance.submit",
+            )
+        )
+
+        self.assertFalse(
+            has_permission(
+                self.student,
+                "attendance.approve",
+            )
+        )
+
+        self.assertTrue(
+            has_permission(
+                self.adviser,
+                "milestone.grade",
+            )
+        )
+
+        self.assertTrue(
+            has_permission(
+                self.admin,
+                "user.manage",
+            )
+        )
+
+    def test_invalid_role_declaration_raises_error(self):
+        with self.assertRaises(ValueError):
+            role_required("invalid_role")
+
+    def test_invalid_permission_declaration_raises_error(self):
+        with self.assertRaises(ValueError):
+            permission_required("invalid.permission")

@@ -44,7 +44,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'app'
+    'app',
 ]
 
 MIDDLEWARE = [
@@ -53,6 +53,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'app.middleware.RBACMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -115,6 +116,47 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
+# Session and browser security
+
+# Session expires after eight hours.
+SESSION_COOKIE_AGE = 60 * 60 * 8
+
+# Expire the session cookie when the browser closes.
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# Prevent JavaScript from accessing the session cookie.
+SESSION_COOKIE_HTTPONLY = True
+
+# Restrict the cookie to same-site requests.
+SESSION_COOKIE_SAMESITE = 'Lax'
+
+# Require HTTPS for session cookies outside development.
+SESSION_COOKIE_SECURE = not DEBUG
+
+# CSRF cookie security.
+CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SECURE = not DEBUG
+
+# Additional response hardening.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'same-origin'
+
+
+# Login throttling cache
+
+# LocMemCache is suitable for local development and single-process testing.
+# A multi-process production deployment should use a shared cache such as Redis.
+
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'ojt-manager-auth-throttle',
+        'TIMEOUT': 900,
+    }
+}
+
+
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
@@ -147,5 +189,5 @@ MEDIA_ROOT = ROOT_DIR / 'media'
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
+    }
 }

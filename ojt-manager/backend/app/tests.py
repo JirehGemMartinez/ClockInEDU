@@ -1,5 +1,8 @@
 import json
 
+from datetime import date
+from decimal import Decimal
+
 from django.contrib.auth.models import AnonymousUser, User
 from django.core.cache import cache
 from django.http import JsonResponse
@@ -7,7 +10,20 @@ from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
 from .middleware import RBACMiddleware
-from .models import UserProfile
+from .models import (
+    Attendance,
+    AttendanceCorrection,
+    DailyLog,
+    InternshipPlacement,
+    Organization,
+    UserProfile,
+)
+from .ownership import (
+    can_access_record,
+    filter_queryset_for_user,
+    get_accessible_placements,
+    get_record_placement,
+)
 from .permissions import (
     ALL_PERMISSIONS,
     ROLE_PERMISSIONS,
@@ -638,3 +654,343 @@ class RBACMiddlewareTests(TestCase):
     def test_invalid_permission_declaration_raises_error(self):
         with self.assertRaises(ValueError):
             permission_required("invalid.permission")
+
+#  RECORD OWNERSHIP TESTS
+class RecordOwnershipTests(TestCase):
+
+    def setUp(self):
+        self.organization = Organization.objects.create(
+            name="Task 3.5 Test Organization",
+            address="Test Address",
+        )
+
+        # Create users for each OJT role.
+        self.student_a = self.create_user(
+            "ownership_student_a",
+            ROLE_STUDENT,
+        )
+
+        self.student_b = self.create_user(
+            "ownership_student_b",
+            ROLE_STUDENT,
+        )
+
+        self.mentor_a = self.create_user(
+            "ownership_mentor_a",
+            ROLE_INDUSTRY_MENTOR,
+        )
+
+        self.mentor_b = self.create_user(
+            "ownership_mentor_b",
+            ROLE_INDUSTRY_MENTOR,
+        )
+
+        self.adviser_a = self.create_user(
+            "ownership_adviser_a",
+            ROLE_FACULTY_ADVISER,
+        )
+
+        self.adviser_b = self.create_user(
+            "ownership_adviser_b",
+            ROLE_FACULTY_ADVISER,
+        )
+
+        self.admin = self.create_user(
+            "ownership_admin",
+            ROLE_SYSTEM_ADMIN,
+        )
+
+        # Placement A belongs to Student A.
+        self.placement_a = self.create_placement(
+            student=self.student_a,
+            mentor=self.mentor_a,
+            adviser=self.adviser_a,
+        )
+
+        # Placement B belongs to Student B.
+        self.placement_b = self.create_placement(
+            student=self.student_b,
+            mentor=self.mentor_b,
+            adviser=self.adviser_b,
+        )
+
+        # Attendance records for both placements.
+        self.attendance_a = Attendance.objects.create(
+            placement=self.placement_a,
+            work_date=date(2026, 12, 1),
+        )
+
+        self.attendance_b = Attendance.objects.create(
+            placement=self.placement_b,
+            work_date=date(2026, 12, 1),
+        )
+
+        # Daily logs for both placements.
+        self.daily_log_a = DailyLog.objects.create(
+            placement=self.placement_a,
+            work_date=date(2026, 12, 1),
+            task_description="Student A daily work.",
+        )
+
+        self.daily_log_b = DailyLog.objects.create(
+            placement=self.placement_b,
+            work_date=date(2026, 12, 1),
+            task_description="Student B daily work.",
+        )
+
+        # Attendance correction linked to Student A's attendance.
+        self.correction_a = AttendanceCorrection.objects.create(
+            attendance=self.attendance_a,
+            requested_by=self.student_a,
+            reason="Test attendance correction.",
+        )
+
+    def create_user(self, username, role):
+        user = User.objects.create_user(
+            username=username,
+            password="OJT_TestPassword_2026!",
+        )
+
+        UserProfile.objects.create(
+            user=user,
+            role=role,
+        )
+
+        return user
+
+    def create_placement(self, student, mentor, adviser):
+        return InternshipPlacement.objects.create(
+            student=student,
+            organization=self.organization,
+            industry_mentor=mentor,
+            faculty_adviser=adviser,
+            required_hours=Decimal("500.00"),
+            start_date=date(2026, 12, 1),
+        )
+
+    # --------------------------------------------------------
+    # AUTHENTICATION AND ROLE VALIDATION
+    # --------------------------------------------------------
+
+    def test_anonymous_user_has_no_accessible_placements(self):
+        placements = get_accessible_placements(
+            AnonymousUser()
+        )
+
+        self.assertEqual(placements.count(), 0)
+
+    def test_user_without_profile_has_no_accessible_placements(self):
+        user = User.objects.create_user(
+            username="ownership_unassigned",
+            password="OJT_TestPassword_2026!",
+        )
+
+        placements = get_accessible_placements(user)
+
+        self.assertEqual(placements.count(), 0)
+
+    # --------------------------------------------------------
+    # PLACEMENT OWNERSHIP
+    # --------------------------------------------------------
+
+    def test_student_only_accesses_own_placements(self):
+        placements = get_accessible_placements(
+            self.student_a
+        )
+
+        self.assertQuerySetEqual(
+            placements.order_by("pk"),
+            [self.placement_a],
+            transform=lambda placement: placement,
+        )
+
+    def test_mentor_only_accesses_assigned_placements(self):
+        placements = get_accessible_placements(
+            self.mentor_a
+        )
+
+        self.assertQuerySetEqual(
+            placements.order_by("pk"),
+            [self.placement_a],
+            transform=lambda placement: placement,
+        )
+
+    def test_adviser_only_accesses_advised_placements(self):
+        placements = get_accessible_placements(
+            self.adviser_a
+        )
+
+        self.assertQuerySetEqual(
+            placements.order_by("pk"),
+            [self.placement_a],
+            transform=lambda placement: placement,
+        )
+
+    def test_admin_can_access_all_placement_records(self):
+        placements = get_accessible_placements(
+            self.admin
+        )
+
+        self.assertEqual(placements.count(), 2)
+
+    def test_student_placement_queryset_is_filtered(self):
+        placements = filter_queryset_for_user(
+            InternshipPlacement.objects.all(),
+            self.student_a,
+        )
+
+        self.assertEqual(placements.count(), 1)
+        self.assertTrue(
+            placements.filter(pk=self.placement_a.pk).exists()
+        )
+
+        self.assertFalse(
+            placements.filter(pk=self.placement_b.pk).exists()
+        )
+
+    # --------------------------------------------------------
+    # ATTENDANCE OWNERSHIP
+    # --------------------------------------------------------
+
+    def test_student_attendance_queryset_is_filtered(self):
+        attendance = filter_queryset_for_user(
+            Attendance.objects.all(),
+            self.student_a,
+        )
+
+        self.assertEqual(attendance.count(), 1)
+        self.assertTrue(
+            attendance.filter(pk=self.attendance_a.pk).exists()
+        )
+
+        self.assertFalse(
+            attendance.filter(pk=self.attendance_b.pk).exists()
+        )
+
+    def test_student_cannot_access_another_students_attendance(self):
+        self.assertTrue(
+            can_access_record(
+                self.student_a,
+                self.attendance_a,
+            )
+        )
+
+        self.assertFalse(
+            can_access_record(
+                self.student_a,
+                self.attendance_b,
+            )
+        )
+
+    def test_mentor_can_access_assigned_student_attendance(self):
+        self.assertTrue(
+            can_access_record(
+                self.mentor_a,
+                self.attendance_a,
+            )
+        )
+
+        self.assertFalse(
+            can_access_record(
+                self.mentor_a,
+                self.attendance_b,
+            )
+        )
+
+    def test_adviser_can_access_advised_student_attendance(self):
+        self.assertTrue(
+            can_access_record(
+                self.adviser_a,
+                self.attendance_a,
+            )
+        )
+
+        self.assertFalse(
+            can_access_record(
+                self.adviser_a,
+                self.attendance_b,
+            )
+        )
+
+    # --------------------------------------------------------
+    # INDIRECT RECORD OWNERSHIP
+    # --------------------------------------------------------
+
+    def test_attendance_correction_follows_parent_ownership(self):
+        placement = get_record_placement(
+            self.correction_a
+        )
+
+        self.assertEqual(
+            placement,
+            self.placement_a,
+        )
+
+        self.assertTrue(
+            can_access_record(
+                self.student_a,
+                self.correction_a,
+            )
+        )
+
+        self.assertFalse(
+            can_access_record(
+                self.student_b,
+                self.correction_a,
+            )
+        )
+
+    def test_daily_log_queryset_follows_placement_ownership(self):
+        daily_logs = filter_queryset_for_user(
+            DailyLog.objects.all(),
+            self.student_a,
+        )
+
+        self.assertEqual(daily_logs.count(), 1)
+
+        self.assertTrue(
+            daily_logs.filter(pk=self.daily_log_a.pk).exists()
+        )
+
+        self.assertFalse(
+            daily_logs.filter(pk=self.daily_log_b.pk).exists()
+        )
+
+    # --------------------------------------------------------
+    # SYSTEM ADMINISTRATOR RESTRICTIONS
+    # --------------------------------------------------------
+
+    def test_admin_cannot_automatically_access_operational_records(self):
+        self.assertTrue(
+            can_access_record(
+                self.admin,
+                self.placement_a,
+            )
+        )
+
+        self.assertFalse(
+            can_access_record(
+                self.admin,
+                self.attendance_a,
+            )
+        )
+
+        self.assertEqual(
+            filter_queryset_for_user(
+                Attendance.objects.all(),
+                self.admin,
+            ).count(),
+            0,
+        )
+
+    # --------------------------------------------------------
+    # DEFAULT DENY
+    # --------------------------------------------------------
+
+    def test_unsupported_model_queryset_is_denied(self):
+        organizations = filter_queryset_for_user(
+            Organization.objects.all(),
+            self.student_a,
+        )
+
+        self.assertEqual(organizations.count(), 0)

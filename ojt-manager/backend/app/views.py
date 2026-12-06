@@ -14,8 +14,23 @@ from django.middleware.csrf import get_token
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import UserProfile
-from .roles import get_user_role, get_role_display
+from .models import (
+    Attendance,
+    DailyLog,
+    InternshipPlacement,
+    UserProfile,
+)
+
+from .ownership import filter_queryset_for_user
+from .permissions import has_permission, role_required
+from .roles import (
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+    ROLE_FACULTY_ADVISER,
+    ROLE_SYSTEM_ADMIN,
+    get_user_role,
+    get_role_display,
+)
 
 
 # Five incorrect password attempts for the same username/IP pair
@@ -292,4 +307,389 @@ def logout_view(request):
     return JsonResponse({
         "success": True,
         "message": "Logout successful.",
+    })
+
+
+# PROTECTED RESOURCE ENDPOINTS
+
+
+PLACEMENT_READ_PERMISSIONS = {
+    ROLE_STUDENT: "placement.view_own",
+    ROLE_INDUSTRY_MENTOR: "placement.view_assigned",
+    ROLE_FACULTY_ADVISER: "placement.view_advised",
+    ROLE_SYSTEM_ADMIN: "placement.manage",
+}
+
+ATTENDANCE_READ_PERMISSIONS = {
+    ROLE_STUDENT: "attendance.view_own",
+    ROLE_INDUSTRY_MENTOR: "attendance.view_assigned",
+    ROLE_FACULTY_ADVISER: "attendance.view_advised",
+}
+
+DAILY_LOG_READ_PERMISSIONS = {
+    ROLE_STUDENT: "daily_log.view_own",
+    ROLE_INDUSTRY_MENTOR: "daily_log.view_assigned",
+}
+
+
+def authorize_resource_access(request, permission_map):
+    """
+    Check authentication and the specific resource permission.
+
+    Returns a JsonResponse when access is denied.
+    Returns None when access is permitted.
+    """
+
+    if not request.user.is_authenticated:
+        return JsonResponse(
+            {
+                "success": False,
+                "detail": "Authentication required.",
+            },
+            status=401,
+        )
+
+    role = get_user_role(request.user)
+    required_permission = permission_map.get(role)
+
+    if (
+        required_permission is None
+        or not has_permission(request.user, required_permission)
+    ):
+        return JsonResponse(
+            {
+                "success": False,
+                "detail": "You are not authorized to access this resource.",
+            },
+            status=403,
+        )
+
+    return None
+
+
+# ============================================================
+# SERIALIZERS
+# ============================================================
+
+def serialize_placement(placement):
+    return {
+        "id": placement.pk,
+        "student": placement.student.username,
+        "organization": placement.organization.name,
+        "industry_mentor": placement.industry_mentor.username,
+        "faculty_adviser": placement.faculty_adviser.username,
+        "required_hours": str(placement.required_hours),
+        "start_date": placement.start_date.isoformat(),
+        "end_date": (
+            placement.end_date.isoformat()
+            if placement.end_date else None
+        ),
+        "status": placement.status,
+    }
+
+
+def serialize_attendance(attendance):
+    return {
+        "id": attendance.pk,
+        "placement_id": attendance.placement_id,
+        "student": attendance.placement.student.username,
+        "work_date": attendance.work_date.isoformat(),
+        "clock_in": (
+            attendance.clock_in.isoformat()
+            if attendance.clock_in else None
+        ),
+        "clock_out": (
+            attendance.clock_out.isoformat()
+            if attendance.clock_out else None
+        ),
+        "rendered_hours": str(attendance.rendered_hours),
+        "status": attendance.status,
+        "remarks": attendance.remarks,
+    }
+
+
+def serialize_daily_log(daily_log):
+    return {
+        "id": daily_log.pk,
+        "placement_id": daily_log.placement_id,
+        "student": daily_log.placement.student.username,
+        "work_date": daily_log.work_date.isoformat(),
+        "task_description": daily_log.task_description,
+        "status": daily_log.status,
+        "reviewer_remarks": daily_log.reviewer_remarks,
+    }
+
+
+# ============================================================
+# PROTECTED PLACEMENT ENDPOINTS
+# ============================================================
+
+@role_required(
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+    ROLE_FACULTY_ADVISER,
+    ROLE_SYSTEM_ADMIN,
+)
+@require_GET
+def placement_list(request):
+    """
+    GET /api/auth/placements/
+
+    Returns placements within the authenticated user's scope.
+    """
+
+    error = authorize_resource_access(
+        request,
+        PLACEMENT_READ_PERMISSIONS,
+    )
+
+    if error:
+        return error
+
+    placements = filter_queryset_for_user(
+        InternshipPlacement.objects.select_related(
+            "student",
+            "organization",
+            "industry_mentor",
+            "faculty_adviser",
+        ).order_by("-created_at"),
+        request.user,
+    )
+
+    results = [
+        serialize_placement(placement)
+        for placement in placements
+    ]
+
+    return JsonResponse({
+        "success": True,
+        "count": len(results),
+        "results": results,
+    })
+
+
+@role_required(
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+    ROLE_FACULTY_ADVISER,
+    ROLE_SYSTEM_ADMIN,
+)
+@require_GET
+def placement_detail(request, record_id):
+    """
+    GET /api/auth/placements/<record_id>/
+
+    Returns one placement only when it belongs to the
+    authenticated user's permitted scope.
+    """
+
+    error = authorize_resource_access(
+        request,
+        PLACEMENT_READ_PERMISSIONS,
+    )
+
+    if error:
+        return error
+
+    placement = filter_queryset_for_user(
+        InternshipPlacement.objects.select_related(
+            "student",
+            "organization",
+            "industry_mentor",
+            "faculty_adviser",
+        ),
+        request.user,
+    ).filter(pk=record_id).first()
+
+    if placement is None:
+        return JsonResponse(
+            {
+                "success": False,
+                "detail": "Placement not found.",
+            },
+            status=404,
+        )
+
+    return JsonResponse({
+        "success": True,
+        "result": serialize_placement(placement),
+    })
+
+
+# ============================================================
+# PROTECTED ATTENDANCE ENDPOINTS
+# ============================================================
+
+@role_required(
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+    ROLE_FACULTY_ADVISER,
+)
+@require_GET
+def attendance_list(request):
+    """
+    GET /api/auth/attendance/
+
+    Returns attendance records within the user's placement scope.
+    """
+
+    error = authorize_resource_access(
+        request,
+        ATTENDANCE_READ_PERMISSIONS,
+    )
+
+    if error:
+        return error
+
+    attendance_records = filter_queryset_for_user(
+        Attendance.objects.select_related(
+            "placement",
+            "placement__student",
+        ).order_by("-work_date"),
+        request.user,
+    )
+
+    results = [
+        serialize_attendance(record)
+        for record in attendance_records
+    ]
+
+    return JsonResponse({
+        "success": True,
+        "count": len(results),
+        "results": results,
+    })
+
+
+@role_required(
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+    ROLE_FACULTY_ADVISER,
+)
+@require_GET
+def attendance_detail(request, record_id):
+    """
+    GET /api/auth/attendance/<record_id>/
+
+    Returns an attendance record only if it belongs to
+    the user's permitted placement scope.
+    """
+
+    error = authorize_resource_access(
+        request,
+        ATTENDANCE_READ_PERMISSIONS,
+    )
+
+    if error:
+        return error
+
+    attendance = filter_queryset_for_user(
+        Attendance.objects.select_related(
+            "placement",
+            "placement__student",
+        ),
+        request.user,
+    ).filter(pk=record_id).first()
+
+    if attendance is None:
+        return JsonResponse(
+            {
+                "success": False,
+                "detail": "Attendance record not found.",
+            },
+            status=404,
+        )
+
+    return JsonResponse({
+        "success": True,
+        "result": serialize_attendance(attendance),
+    })
+
+
+# ============================================================
+# PROTECTED DAILY LOG ENDPOINTS
+# ============================================================
+
+@role_required(
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+)
+@require_GET
+def daily_log_list(request):
+    """
+    GET /api/auth/daily-logs/
+
+    Students see their own daily logs.
+    Industry Mentors see logs belonging to assigned students.
+    """
+
+    error = authorize_resource_access(
+        request,
+        DAILY_LOG_READ_PERMISSIONS,
+    )
+
+    if error:
+        return error
+
+    daily_logs = filter_queryset_for_user(
+        DailyLog.objects.select_related(
+            "placement",
+            "placement__student",
+        ).order_by("-work_date"),
+        request.user,
+    )
+
+    results = [
+        serialize_daily_log(record)
+        for record in daily_logs
+    ]
+
+    return JsonResponse({
+        "success": True,
+        "count": len(results),
+        "results": results,
+    })
+
+
+@role_required(
+    ROLE_STUDENT,
+    ROLE_INDUSTRY_MENTOR,
+)
+@require_GET
+def daily_log_detail(request, record_id):
+    """
+    GET /api/auth/daily-logs/<record_id>/
+
+    Returns a daily log only if it belongs to
+    the user's permitted placement scope.
+    """
+
+    error = authorize_resource_access(
+        request,
+        DAILY_LOG_READ_PERMISSIONS,
+    )
+
+    if error:
+        return error
+
+    daily_log = filter_queryset_for_user(
+        DailyLog.objects.select_related(
+            "placement",
+            "placement__student",
+        ),
+        request.user,
+    ).filter(pk=record_id).first()
+
+    if daily_log is None:
+        return JsonResponse(
+            {
+                "success": False,
+                "detail": "Daily log not found.",
+            },
+            status=404,
+        )
+
+    return JsonResponse({
+        "success": True,
+        "result": serialize_daily_log(daily_log),
     })

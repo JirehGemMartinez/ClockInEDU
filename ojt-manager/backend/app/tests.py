@@ -994,3 +994,331 @@ class RecordOwnershipTests(TestCase):
         )
 
         self.assertEqual(organizations.count(), 0)
+
+# ============================================================
+# PROTECTED ENDPOINT TESTS
+# ============================================================
+
+class ProtectedResourceEndpointTests(TestCase):
+
+    def setUp(self):
+        self.organization = Organization.objects.create(
+            name="Task 3.6 Test Organization",
+            address="Test Address",
+        )
+
+        self.student_a = self.create_user(
+            "endpoint_student_a",
+            "student",
+        )
+
+        self.student_b = self.create_user(
+            "endpoint_student_b",
+            "student",
+        )
+
+        self.mentor_a = self.create_user(
+            "endpoint_mentor_a",
+            "industry_mentor",
+        )
+
+        self.mentor_b = self.create_user(
+            "endpoint_mentor_b",
+            "industry_mentor",
+        )
+
+        self.adviser_a = self.create_user(
+            "endpoint_adviser_a",
+            "faculty_adviser",
+        )
+
+        self.adviser_b = self.create_user(
+            "endpoint_adviser_b",
+            "faculty_adviser",
+        )
+
+        self.admin = self.create_user(
+            "endpoint_admin",
+            "system_admin",
+        )
+
+        self.placement_a = self.create_placement(
+            self.student_a,
+            self.mentor_a,
+            self.adviser_a,
+        )
+
+        self.placement_b = self.create_placement(
+            self.student_b,
+            self.mentor_b,
+            self.adviser_b,
+        )
+
+        self.attendance_a = Attendance.objects.create(
+            placement=self.placement_a,
+            work_date=date(2026, 12, 1),
+        )
+
+        self.attendance_b = Attendance.objects.create(
+            placement=self.placement_b,
+            work_date=date(2026, 12, 1),
+        )
+
+        self.daily_log_a = DailyLog.objects.create(
+            placement=self.placement_a,
+            work_date=date(2026, 12, 1),
+            task_description="Student A endpoint test work.",
+        )
+
+        self.daily_log_b = DailyLog.objects.create(
+            placement=self.placement_b,
+            work_date=date(2026, 12, 1),
+            task_description="Student B endpoint test work.",
+        )
+
+    def create_user(self, username, role):
+        user = User.objects.create_user(
+            username=username,
+            password="OJT_TestPassword_2026!",
+        )
+
+        UserProfile.objects.create(
+            user=user,
+            role=role,
+        )
+
+        return user
+
+    def create_placement(self, student, mentor, adviser):
+        return InternshipPlacement.objects.create(
+            student=student,
+            organization=self.organization,
+            industry_mentor=mentor,
+            faculty_adviser=adviser,
+            required_hours=500,
+            start_date=date(2026, 12, 1),
+        )
+
+    # --------------------------------------------------------
+    # AUTHENTICATION
+    # --------------------------------------------------------
+
+    def test_anonymous_user_cannot_access_placements(self):
+        response = self.client.get(
+            reverse("api_placement_list")
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_user_without_profile_cannot_access_placements(self):
+        user = User.objects.create_user(
+            username="endpoint_unassigned",
+            password="OJT_TestPassword_2026!",
+        )
+
+        self.client.force_login(user)
+
+        response = self.client.get(
+            reverse("api_placement_list")
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    # --------------------------------------------------------
+    # PLACEMENT ENDPOINTS
+    # --------------------------------------------------------
+
+    def test_student_sees_only_own_placements(self):
+        self.client.force_login(self.student_a)
+
+        response = self.client.get(
+            reverse("api_placement_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        returned_ids = [
+            item["id"]
+            for item in response.json()["results"]
+        ]
+
+        self.assertIn(self.placement_a.pk, returned_ids)
+        self.assertNotIn(self.placement_b.pk, returned_ids)
+
+    def test_mentor_sees_only_assigned_placements(self):
+        self.client.force_login(self.mentor_a)
+
+        response = self.client.get(
+            reverse("api_placement_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.placement_a.pk,
+        )
+
+    def test_adviser_sees_only_advised_placements(self):
+        self.client.force_login(self.adviser_a)
+
+        response = self.client.get(
+            reverse("api_placement_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.placement_a.pk,
+        )
+
+    def test_admin_can_manage_all_placement_records(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse("api_placement_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 2)
+
+    def test_student_cannot_read_another_placement_by_id(self):
+        self.client.force_login(self.student_a)
+
+        response = self.client.get(
+            reverse(
+                "api_placement_detail",
+                args=[self.placement_b.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    # --------------------------------------------------------
+    # ATTENDANCE ENDPOINTS
+    # --------------------------------------------------------
+
+    def test_student_sees_only_own_attendance(self):
+        self.client.force_login(self.student_a)
+
+        response = self.client.get(
+            reverse("api_attendance_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.attendance_a.pk,
+        )
+
+    def test_mentor_sees_assigned_students_attendance(self):
+        self.client.force_login(self.mentor_a)
+
+        response = self.client.get(
+            reverse("api_attendance_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.attendance_a.pk,
+        )
+
+    def test_adviser_sees_advised_students_attendance(self):
+        self.client.force_login(self.adviser_a)
+
+        response = self.client.get(
+            reverse("api_attendance_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.attendance_a.pk,
+        )
+
+    def test_student_cannot_access_another_attendance_by_id(self):
+        self.client.force_login(self.student_a)
+
+        response = self.client.get(
+            reverse(
+                "api_attendance_detail",
+                args=[self.attendance_b.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_admin_cannot_access_attendance_endpoint(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            reverse("api_attendance_list")
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    # --------------------------------------------------------
+    # DAILY LOG ENDPOINTS
+    # --------------------------------------------------------
+
+    def test_student_sees_only_own_daily_logs(self):
+        self.client.force_login(self.student_a)
+
+        response = self.client.get(
+            reverse("api_daily_log_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.daily_log_a.pk,
+        )
+
+    def test_mentor_sees_assigned_students_daily_logs(self):
+        self.client.force_login(self.mentor_a)
+
+        response = self.client.get(
+            reverse("api_daily_log_list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["count"], 1)
+
+        self.assertEqual(
+            response.json()["results"][0]["id"],
+            self.daily_log_a.pk,
+        )
+
+    def test_adviser_cannot_access_daily_log_endpoint(self):
+        self.client.force_login(self.adviser_a)
+
+        response = self.client.get(
+            reverse("api_daily_log_list")
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_student_cannot_access_another_daily_log_by_id(self):
+        self.client.force_login(self.student_a)
+
+        response = self.client.get(
+            reverse(
+                "api_daily_log_detail",
+                args=[self.daily_log_b.pk],
+            )
+        )
+
+        self.assertEqual(response.status_code, 404)

@@ -17,6 +17,7 @@ ROLE_PERMISSIONS = {
         "milestone.submit",
         "milestone.view_own",
         "progress.view_own",
+        "evaluation.view_own",
     },
 
     "industry_mentor": {
@@ -28,6 +29,7 @@ ROLE_PERMISSIONS = {
         "daily_log.view_assigned",
         "daily_log.review",
         "evaluation.mentor_submit",
+        "progress.view_assigned",
     },
 
     "faculty_adviser": {
@@ -36,10 +38,12 @@ ROLE_PERMISSIONS = {
         "weekly_report.view_advised",
         "weekly_report.review",
         "milestone.view_advised",
+        "milestone.manage",
         "milestone.grade",
         "evaluation.view_advised",
         "evaluation.review_mentor",
         "evaluation.final_grade",
+        "progress.view_assigned",
     },
 
     "system_admin": {

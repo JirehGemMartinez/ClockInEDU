@@ -728,12 +728,14 @@ class RecordOwnershipTests(TestCase):
         # Daily logs for both placements.
         self.daily_log_a = DailyLog.objects.create(
             placement=self.placement_a,
+            attendance=self.attendance_a,
             work_date=date(2026, 12, 1),
             task_description="Student A daily work.",
         )
 
         self.daily_log_b = DailyLog.objects.create(
             placement=self.placement_b,
+            attendance=self.attendance_b,  # ADD THIS
             work_date=date(2026, 12, 1),
             task_description="Student B daily work.",
         )
@@ -1066,12 +1068,14 @@ class ProtectedResourceEndpointTests(TestCase):
 
         self.daily_log_a = DailyLog.objects.create(
             placement=self.placement_a,
+            attendance=self.attendance_a,
             work_date=date(2026, 12, 1),
             task_description="Student A endpoint test work.",
         )
 
         self.daily_log_b = DailyLog.objects.create(
             placement=self.placement_b,
+            attendance=self.attendance_b,
             work_date=date(2026, 12, 1),
             task_description="Student B endpoint test work.",
         )

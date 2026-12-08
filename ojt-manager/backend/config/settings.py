@@ -182,6 +182,54 @@ STATICFILES_DIRS = [
 MEDIA_URL = '/media/'
 MEDIA_ROOT = ROOT_DIR / 'media'
 
+# ============================================================
+# PRIVATE DOCUMENT STORAGE — PHASE 5
+# ============================================================
+
+PRIVATE_MEDIA_ROOT = Path(
+    os.getenv(
+        "PRIVATE_MEDIA_ROOT",
+        str(ROOT_DIR / "private_media")
+    )
+)
+
+# Default maximum weekly report size: 10 MB.
+# This is a configurable development default, not a confirmed
+# institutional file-size policy.
+WEEKLY_REPORT_MAX_BYTES = int(
+    os.getenv(
+        "WEEKLY_REPORT_MAX_BYTES",
+        str(10 * 1024 * 1024)
+    )
+)
+
+# ============================================================
+# PHASE 6.2 — MILESTONE SUBMISSION CONFIGURATION
+# ============================================================
+
+# Maximum permitted milestone document size.
+# Development default: 10 MiB.
+
+MILESTONE_SUBMISSION_MAX_BYTES = int(
+    os.getenv(
+        "MILESTONE_SUBMISSION_MAX_BYTES",
+        str(10 * 1024 * 1024),
+    )
+)
+
+# Configurable document formats.
+# These are development defaults, not a confirmed institutional policy.
+
+MILESTONE_ALLOWED_EXTENSIONS = tuple(
+    extension.strip().lower()
+    for extension in os.getenv(
+        "MILESTONE_ALLOWED_EXTENSIONS",
+        ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+        ".csv,.txt,.png,.jpg,.jpeg",
+    ).split(",")
+    if extension.strip()
+)
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration

@@ -1,0 +1,145 @@
+# OJT MANAGER — Development Roadmap Receipt
+
+**Document Type:** Authoritative Project Roadmap
+**Version:** 1.0
+**Date:** December 5, 2026
+**Phase Structure:** Phase 0–Phase 9 (10 phases total)
+
+This receipt records the exact development roadmap provided for OJT Manager. It establishes the phases, activities, and deliverables that will guide the project. It supersedes the previously recorded, incorrect seven-phase roadmap.
+
+---
+
+## Phase 0 — Requirements and Workflow Finalization
+
+**Establish the actual OJT rules before coding.**
+
+- Confirm user roles and permissions.
+- Define attendance and clock-in/out rules.
+- Define daily log approval workflow.
+- Define required hours and progress calculations.
+- Define weekly report and milestone requirements.
+
+**Deliverable:** Finalized system requirements and business workflows.
+
+## Phase 1 — Development Environment and Repository
+
+**Prepare your development environment.**
+
+- Verify Django and MySQL compatibility.
+- Configure XAMPP and database connection.
+- Configure `.env` and `requirements.txt`.
+- Organize Django project structure.
+- Establish Git branches and collaboration rules.
+
+**Deliverable:** Working Django project connected to MySQL.
+
+## Phase 2 — Database Architecture and Foundation
+
+**Build the foundation of your database.**
+
+- Finalize ERD.
+- Prepare data dictionary.
+- Implement custom User model.
+- Implement Organization and Internship Placement.
+- Implement Daily Log and Attendance models.
+- Implement the remaining core models.
+- Establish foreign keys, constraints and indexes.
+
+**Deliverable:** Working, normalized database with initial migrations.
+
+## Phase 3 — Authentication and Authorization
+
+**Establish system access control.**
+
+- Login and logout.
+- Password hashing.
+- Role identification.
+- RBAC middleware and permissions.
+- Record ownership verification.
+- Protected routes.
+
+**Deliverable:** Functional multi-role authentication system.
+
+## Phase 4 — Core OJT Tracking
+
+**Build the actual tracking engine.**
+
+- Clock-in and clock-out.
+- Attendance session validation.
+- Working-hour calculations.
+- Daily log submission.
+- Supervisor review.
+- Approval and rejection.
+- Approved-hour aggregation.
+
+**Deliverable:** Functional OJT attendance and daily log system.
+
+## Phase 5 — Document Management
+
+- Weekly PDF submissions.
+- File validation.
+- Private file storage.
+- Report review.
+- Approval and rejection.
+- Protected downloads.
+
+**Deliverable:** Functional weekly report management.
+
+## Phase 6 — Milestone and Evaluation Management
+
+- Milestone creation.
+- Student submissions.
+- Faculty grading.
+- Industry mentor evaluations.
+- Feedback and revisions.
+
+**Deliverable:** Functional evaluation system.
+
+## Phase 7 — Dashboard and API Integration
+
+- Student dashboard.
+- Supervisor dashboard.
+- Progress calculations.
+- Risk classification.
+- JSON API endpoints.
+- Fetch API integration.
+- Chart.js integration.
+
+**Deliverable:** Integrated, interactive OJT Manager.
+
+## Phase 8 — Security Testing and Quality Assurance
+
+- CSRF and XSS testing.
+- SQL injection checks.
+- Authorization testing.
+- File upload testing.
+- Integration testing.
+- Functional validation.
+
+**Deliverable:** Tested and secured application.
+
+## Phase 9 — Documentation and Final Demonstration
+
+- Final architecture diagrams.
+- ERD and data dictionary.
+- API documentation.
+- README and setup guide.
+- Testing documentation.
+- Final system demonstration.
+
+**Deliverable:** Submission-ready project.
+
+---
+
+## Roadmap Authority and Development Rules
+
+1. This is the authoritative OJT Manager development roadmap.
+2. The roadmap contains **ten phases: Phase 0 through Phase 9**.
+3. Phase titles, sequence, activities, and deliverables must not be arbitrarily renamed, merged, removed, or replaced.
+4. Development must follow the stated sequence. A later phase must not be treated as completed merely because some related code already exists.
+5. Existing project files and completed work must be inspected before proposing changes.
+6. Any proposed deviation must be clearly identified and discussed rather than silently incorporated into the roadmap.
+
+**Receipt Status:** Recorded as the authoritative project roadmap.
+
+**End of Receipt**

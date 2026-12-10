@@ -5,3 +5,6 @@ __pycache__/
 *.sqlite3
 .DS_Store
 .vscode/
+# Uploaded media and private student documents
+/media/
+/private_media/

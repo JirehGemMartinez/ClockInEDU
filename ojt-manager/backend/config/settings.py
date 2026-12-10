@@ -21,7 +21,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BASE_DIR.parent
 
 # Load environment variables from root .env file
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / '.env', override=True)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
@@ -44,7 +44,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
-    'app'
+    'app',
 ]
 
 MIDDLEWARE = [
@@ -53,6 +53,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'app.middleware.RBACMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -83,11 +84,11 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
-        'NAME': os.getenv('DB_NAME', 'ojt_manager_db'),
-        'USER': os.getenv('DB_USER', 'root'),
+        'NAME': os.getenv('DB_NAME', 'ojt_manager'),
+        'USER': os.getenv('DB_USER') or 'ojt_manager_app',
         'PASSWORD': os.getenv('DB_PASSWORD', ''),
         'HOST': os.getenv('DB_HOST', '127.0.0.1'),
-        'PORT': os.getenv('DB_PORT', '3306'),
+        'PORT': os.getenv('DB_PORT', '3307'),
         'OPTIONS': {
             'charset': 'utf8mb4',
             'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
@@ -115,6 +116,47 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
+# Session and browser security
+
+# Session expires after eight hours.
+SESSION_COOKIE_AGE = 60 * 60 * 8
+
+# Expire the session cookie when the browser closes.
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+
+# Prevent JavaScript from accessing the session cookie.
+SESSION_COOKIE_HTTPONLY = True
+
+# Restrict the cookie to same-site requests.
+SESSION_COOKIE_SAMESITE = 'Lax'
+
+# Require HTTPS for session cookies outside development.
+SESSION_COOKIE_SECURE = not DEBUG
+
+# CSRF cookie security.
+CSRF_COOKIE_SAMESITE = 'Lax'
+CSRF_COOKIE_SECURE = not DEBUG
+
+# Additional response hardening.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'same-origin'
+
+
+# Login throttling cache
+
+# LocMemCache is suitable for local development and single-process testing.
+# A multi-process production deployment should use a shared cache such as Redis.
+
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'ojt-manager-auth-throttle',
+        'TIMEOUT': 900,
+    }
+}
+
+
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
@@ -140,6 +182,54 @@ STATICFILES_DIRS = [
 MEDIA_URL = '/media/'
 MEDIA_ROOT = ROOT_DIR / 'media'
 
+# ============================================================
+# PRIVATE DOCUMENT STORAGE — PHASE 5
+# ============================================================
+
+PRIVATE_MEDIA_ROOT = Path(
+    os.getenv(
+        "PRIVATE_MEDIA_ROOT",
+        str(ROOT_DIR / "private_media")
+    )
+)
+
+# Default maximum weekly report size: 10 MB.
+# This is a configurable development default, not a confirmed
+# institutional file-size policy.
+WEEKLY_REPORT_MAX_BYTES = int(
+    os.getenv(
+        "WEEKLY_REPORT_MAX_BYTES",
+        str(10 * 1024 * 1024)
+    )
+)
+
+# ============================================================
+# PHASE 6.2 — MILESTONE SUBMISSION CONFIGURATION
+# ============================================================
+
+# Maximum permitted milestone document size.
+# Development default: 10 MiB.
+
+MILESTONE_SUBMISSION_MAX_BYTES = int(
+    os.getenv(
+        "MILESTONE_SUBMISSION_MAX_BYTES",
+        str(10 * 1024 * 1024),
+    )
+)
+
+# Configurable document formats.
+# These are development defaults, not a confirmed institutional policy.
+
+MILESTONE_ALLOWED_EXTENSIONS = tuple(
+    extension.strip().lower()
+    for extension in os.getenv(
+        "MILESTONE_ALLOWED_EXTENSIONS",
+        ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,"
+        ".csv,.txt,.png,.jpg,.jpeg",
+    ).split(",")
+    if extension.strip()
+)
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
@@ -147,5 +237,5 @@ MEDIA_ROOT = ROOT_DIR / 'media'
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
+    }
 }

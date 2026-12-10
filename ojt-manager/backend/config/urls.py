@@ -17,10 +17,17 @@ Including another URLconf
 
 from django.contrib import admin
 from django.urls import include, path
+from django.views.generic import TemplateView
 
 urlpatterns = [
-    path("admin/", admin.site.urls),
+    path('admin/', admin.site.urls),
+    path('api/auth/', include('app.urls')),
 
-    path("api/auth/", include("app.urls")),
+    # Frontend HTML templates
+    path('', TemplateView.as_view(template_name='login.html'), name='home'),
+    path('login/', TemplateView.as_view(template_name='login.html'), name='login'),
+    path('student/dashboard/', TemplateView.as_view(template_name='student_dashboard.html'), name='student_dashboard'),
+    path('mentor/dashboard/', TemplateView.as_view(template_name='mentor_dashboard.html'), name='mentor_dashboard'),
+    path('adviser/dashboard/', TemplateView.as_view(template_name='adviser_dashboard.html'), name='adviser_dashboard'),
+    path('admin-panel/dashboard/', TemplateView.as_view(template_name='admin_dashboard.html'), name='admin_dashboard'),
 ]
-

@@ -1,222 +1,310 @@
-/* ==========================================================
-   ClockInEDU - custom styles (loaded after Bootstrap 5)
-   ========================================================== */
-
 :root {
-  /* Palette */
-  --ci-ink: #14304a;        /* navbar, headings */
-  --ci-ink-soft: #3b5266;   /* secondary text */
-  --ci-teal: #0e7c86;       /* primary actions */
-  --ci-teal-dark: #0a5f67;
-  --ci-punch: #f5b335;      /* "clocked in" highlight */
-  --ci-surface: #f3f5f7;    /* page background */
-  --ci-card: #ffffff;
-  --ci-border: #d9e0e6;
-  --ci-success: #2e8b57;
-  --ci-danger: #c8423b;
+  /* Brand & Accent Palette */
+  --brand-primary: #0f172a;       /* Deep Slate Navy */
+  --brand-accent: #2563eb;        /* Crisp Cobalt Blue */
+  --brand-accent-hover: #1d4ed8;
+  --brand-accent-soft: rgba(37, 99, 235, 0.08);
+  --brand-emerald: #059669;       /* Clocked-In / On-Track Accent */
 
-  /* Type */
-  --ci-font-heading: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --ci-font-body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Surfaces & Borders */
+  --surface-canvas: #f8fafc;
+  --surface-card: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --border-focus: #93c5fd;
 
-  /* Shape */
-  --ci-radius: 0.5rem;
+  /* Typography */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #94a3b8;
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+  --font-body: "Source Sans 3", system-ui, -apple-system, sans-serif;
 
-  /* Map our tokens onto Bootstrap's variables */
-  --bs-body-font-family: var(--ci-font-body);
-  --bs-body-color: #1b2733;
-  --bs-body-bg: var(--ci-surface);
-  --bs-primary: var(--ci-teal);
-  --bs-primary-rgb: 14, 124, 134;
-  --bs-link-color: var(--ci-teal);
-  --bs-link-hover-color: var(--ci-teal-dark);
-  --bs-border-color: var(--ci-border);
-  --bs-border-radius: var(--ci-radius);
+  /* Layout Dimensions & Elevation */
+  --sidebar-width: 264px;
+  --topbar-height: 64px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 4px 12px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
 }
 
-/* ---------- Typography ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
 h1, h2, h3, h4, h5, h6,
-.navbar-brand {
-  font-family: var(--ci-font-heading);
-  color: var(--ci-ink);
-  letter-spacing: -0.01em;
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
 }
 
-h1 { font-size: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem); }
-h2 { font-size: clamp(1.4rem, 1.2rem + 1vw, 1.9rem); }
-
-p, li { max-width: 70ch; }
-td p, th p, .card p, .card li { max-width: none; }
-
-/* ---------- Accessibility ---------- */
-:focus-visible {
-  outline: 3px solid var(--ci-punch);
-  outline-offset: 2px;
-}
-
-.skip-link {
-  position: absolute;
-  top: 0.5rem;
-  left: 0.5rem;
-  z-index: 2000;
-  background: var(--ci-card);
-  padding: 0.5rem 1rem;
-  border-radius: var(--ci-radius);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
-}
-
-/* ---------- Navbar ---------- */
-.navbar-clockin {
-  background-color: var(--ci-ink);
-}
-
-.navbar-clockin .navbar-brand {
-  color: #fff;
+/* ===== Brand Wordmark ===== */
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-display);
   font-weight: 700;
+  font-size: 1.25rem;
+  color: var(--text-primary);
+  text-decoration: none;
 }
 
-.navbar-clockin .brand-in {
-  color: var(--ci-punch);
+.brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, var(--brand-accent), #1e40af);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
 }
 
-.navbar-clockin .nav-link {
-  color: rgba(255, 255, 255, 0.8);
+.brand-accent-text {
+  color: var(--brand-accent);
 }
 
-.navbar-clockin .nav-link:hover,
-.navbar-clockin .nav-link:focus {
-  color: #fff;
+/* ===== SaaS App Shell (Sidebar + Topbar) ===== */
+.app-sidebar {
+  background-color: var(--surface-card);
+  border-right: 1px solid var(--border-subtle);
+  width: var(--sidebar-width) !important;
 }
 
-.navbar-clockin .navbar-text {
-  color: rgba(255, 255, 255, 0.8);
+@media (min-width: 992px) {
+  .app-sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1030;
+  }
+
+  .app-content-wrapper {
+    margin-left: var(--sidebar-width);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
 }
 
-.navbar-clockin .navbar-toggler {
-  border-color: rgba(255, 255, 255, 0.5);
+.app-topbar {
+  height: var(--topbar-height);
+  background-color: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border-subtle);
+  position: sticky;
+  top: 0;
+  z-index: 1020;
 }
 
-.navbar-clockin .navbar-toggler-icon {
-  filter: invert(1);
+/* Sidebar Nav Links */
+.sidebar-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  padding: 0 0.85rem;
+  margin-bottom: 0.45rem;
 }
 
-/* ---------- Buttons ---------- */
+.sidebar-nav .nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.6rem 0.85rem;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.95rem;
+  transition: all 0.16s ease;
+}
+
+.sidebar-nav .nav-link i {
+  font-size: 1.05rem;
+  color: var(--text-muted);
+  transition: color 0.16s ease;
+}
+
+.sidebar-nav .nav-link:hover {
+  background-color: var(--surface-subtle);
+  color: var(--text-primary);
+}
+
+.sidebar-nav .nav-link:hover i {
+  color: var(--text-primary);
+}
+
+.sidebar-nav .nav-link.active {
+  background-color: var(--brand-accent-soft);
+  color: var(--brand-accent);
+}
+
+.sidebar-nav .nav-link.active i {
+  color: var(--brand-accent);
+}
+
+/* User Profile Pill in Sidebar Footer */
+.sidebar-user-card {
+  background-color: var(--surface-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+}
+
+.user-avatar-initials {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ===== Modern Cards & KPI Surfaces ===== */
+.card-saas {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.card-saas:hover {
+  box-shadow: var(--shadow-sm);
+}
+
+.kpi-value {
+  font-family: var(--font-display);
+  font-size: 1.85rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-primary);
+}
+
+.kpi-icon-badge {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+}
+
+/* ===== Buttons & Form Controls ===== */
 .btn-primary {
-  --bs-btn-bg: var(--ci-teal);
-  --bs-btn-border-color: var(--ci-teal);
-  --bs-btn-hover-bg: var(--ci-teal-dark);
-  --bs-btn-hover-border-color: var(--ci-teal-dark);
-  --bs-btn-active-bg: var(--ci-teal-dark);
-  --bs-btn-active-border-color: var(--ci-teal-dark);
-  --bs-btn-disabled-bg: var(--ci-teal);
-  --bs-btn-disabled-border-color: var(--ci-teal);
-}
-
-.btn-punch {
-  --bs-btn-color: var(--ci-ink);
-  --bs-btn-bg: var(--ci-punch);
-  --bs-btn-border-color: var(--ci-punch);
-  --bs-btn-hover-color: var(--ci-ink);
-  --bs-btn-hover-bg: #e5a21f;
-  --bs-btn-hover-border-color: #e5a21f;
-  --bs-btn-active-color: var(--ci-ink);
-  --bs-btn-active-bg: #e5a21f;
+  background-color: var(--brand-accent);
+  border-color: var(--brand-accent);
   font-weight: 600;
+  border-radius: var(--radius-md);
+  padding: 0.55rem 1.1rem;
+  transition: all 0.16s ease;
 }
 
-/* ---------- Cards ---------- */
-.card {
-  background: var(--ci-card);
-  border: 1px solid var(--ci-border);
-  box-shadow: none;
+.btn-primary:hover,
+.btn-primary:focus {
+  background-color: var(--brand-accent-hover);
+  border-color: var(--brand-accent-hover);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
 }
 
-.card-header {
-  background: transparent;
-  font-family: var(--ci-font-heading);
-  font-weight: 500;
-}
-
-/* ---------- Tables ---------- */
-.table > :not(caption) > * > * {
-  vertical-align: middle;
-}
-
-.table-responsive {
-  border: 1px solid var(--ci-border);
-  border-radius: var(--ci-radius);
-  background: var(--ci-card);
-}
-
-/* ---------- Status badges (logs, risk levels) ---------- */
-.badge-status-pending  { background-color: #fff3d6; color: #7a5600; }
-.badge-status-approved { background-color: #dff3e7; color: #1e6b41; }
-.badge-status-rejected { background-color: #fbe3e1; color: #9b2c26; }
-
-.badge-risk-low    { background-color: #dff3e7; color: #1e6b41; }
-.badge-risk-medium { background-color: #fff3d6; color: #7a5600; }
-.badge-risk-high   { background-color: #fbe3e1; color: #9b2c26; }
-
-/* ---------- Clock-in state (student dashboard) ---------- */
-.clock-panel {
-  border-left: 6px solid var(--ci-border);
-}
-
-.clock-panel.is-clocked-in {
-  border-left-color: var(--ci-punch);
-}
-
-.clock-timer {
-  font-family: var(--ci-font-heading);
-  font-size: 2.5rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--ci-ink);
-}
-
-/* ---------- Progress bar ---------- */
-.progress {
-  height: 1.25rem;
-  background-color: #e3e9ee;
-}
-
-.progress-bar {
-  background-color: var(--ci-teal);
-}
-
-/* ---------- Forms ---------- */
-.form-label {
-  font-weight: 600;
-  color: var(--ci-ink-soft);
+.form-control,
+.form-select {
+  border-color: var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 0.6rem 0.85rem;
+  font-size: 0.95rem;
+  color: var(--text-primary);
 }
 
 .form-control:focus,
 .form-select:focus {
-  border-color: var(--ci-teal);
-  box-shadow: 0 0 0 0.2rem rgba(14, 124, 134, 0.2);
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.14);
 }
 
-/* Auth pages (login / register) */
-.auth-card {
-  max-width: 440px;
-  margin: 2rem auto;
+.form-label {
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--text-primary);
+  margin-bottom: 0.35rem;
 }
 
-/* ---------- Footer ---------- */
-.site-footer {
-  color: var(--ci-ink-soft);
-  border-top: 1px solid var(--ci-border);
+/* ===== Split-Screen Authentication Layout ===== */
+.auth-split-wrapper {
+  min-height: 100vh;
+  background-color: var(--surface-card);
 }
 
-/* ---------- Loading state for async buttons ---------- */
-.btn.is-loading {
+.auth-brand-panel {
+  background: radial-gradient(circle at top right, #1e3a8a 0%, #0f172a 65%);
+  color: #ffffff;
+  position: relative;
+  overflow: hidden;
+}
+
+.auth-brand-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 24px 24px;
   pointer-events: none;
-  opacity: 0.7;
 }
 
-/* ---------- Prevent horizontal scroll on small screens ---------- */
-img, canvas, svg {
-  max-width: 100%;
+.auth-feature-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-lg);
+  backdrop-filter: blur(6px);
+}
+
+/* ===== Tables ===== */
+.table-saas thead th {
+  background-color: var(--surface-canvas);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0.8rem 1rem;
+}
+
+.table-saas tbody td {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }

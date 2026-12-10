@@ -1,29 +1,42 @@
 /**
- * api.js - shared helpers for ClockInEDU (loaded on every page via base.html)
- *
- *   apiFetch(url, options)   fetch wrapper: CSRF token, JSON, error handling
- *   showToast(message, type) Bootstrap toast (success | danger | warning | info)
- *   escapeHTML(str)          escape text before putting it in innerHTML
- *   validateForm(form)       Bootstrap-style client-side validation
- *   debounce(fn, ms)         for live search inputs
+ * api.js - Complete shared helpers for ClockInEDU
  */
 
-// ---------- CSRF ----------
-function getCsrfToken() {
-  const meta = document.querySelector('meta[name="csrf-token"]');
-  return meta ? meta.getAttribute('content') : '';
+const ROLE_DASHBOARDS = {
+  student: '/student/dashboard/',
+  industry_mentor: '/mentor/dashboard/',
+  faculty_adviser: '/adviser/dashboard/',
+  system_admin: '/admin-panel/dashboard/',
+};
+
+function extractUserAndRole(payload) {
+  if (!payload || typeof payload !== 'object') return { user: null, role: null };
+  const candidate = payload.result || payload.user || payload;
+  const role =
+    candidate.role ||
+    (candidate.profile && candidate.profile.role) ||
+    payload.role ||
+    null;
+  return { user: candidate, role };
 }
 
-// ---------- fetch wrapper ----------
-/**
- * Usage:
- *   const data = await apiFetch('/api/logs/');                       // GET
- *   const data = await apiFetch('/api/clock/in/', { method: 'POST' });
- *   const data = await apiFetch('/api/logs/', { method: 'POST', body: { task: 'Wrote tests' } });
- *
- * - Plain objects in `body` are sent as JSON. FormData (file uploads) is sent as-is.
- * - Throws an Error with a readable message on non-2xx responses.
- */
+// ---------- CSRF ----------
+function getCookie(name) {
+  const match = document.cookie.match(new RegExp('(^|;\\s*)' + name + '=([^;]*)'));
+  return match ? decodeURIComponent(match[2]) : '';
+}
+
+async function ensureCsrfToken() {
+  let token = getCookie('csrftoken');
+  if (!token) {
+    const res = await fetch('/api/auth/csrf/', { credentials: 'same-origin' });
+    const data = await res.json();
+    token = data.csrfToken || getCookie('csrftoken');
+  }
+  return token;
+}
+
+// ---------- Fetch Wrapper ----------
 async function apiFetch(url, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
   const headers = {
@@ -38,9 +51,8 @@ async function apiFetch(url, options = {}) {
     body = JSON.stringify(body);
   }
 
-  // Every state-changing request carries the CSRF token
   if (method !== 'GET' && method !== 'HEAD') {
-    headers['X-CSRFToken'] = getCsrfToken();
+    headers['X-CSRFToken'] = await ensureCsrfToken();
   }
 
   let response;
@@ -50,29 +62,167 @@ async function apiFetch(url, options = {}) {
     throw new Error('Cannot reach the server. Check your connection and try again.');
   }
 
-  if (response.status === 401) {
-    window.location.href = '/login/';
-    throw new Error('Your session has expired. Please log in again.');
-  }
-  if (response.status === 403) {
-    throw new Error('You do not have permission to do that.');
-  }
-
   let data = null;
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('application/json')) {
     data = await response.json();
   }
 
+  if (response.status === 401 && !window.location.pathname.startsWith('/login') && window.location.pathname !== '/') {
+    window.location.href = '/login/';
+    throw new Error('Your session has expired. Please log in again.');
+  }
+
   if (!response.ok) {
-    const message = (data && (data.error || data.detail || data.message)) ||
+    const message = (data && (data.detail || data.error || data.message)) ||
                     `Something went wrong (error ${response.status}).`;
     const err = new Error(message);
     err.status = response.status;
-    err.data = data; // e.g. field errors from server-side validation
+    err.data = data;
     throw err;
   }
   return data;
+}
+
+// ---------- Auth Session & Sidebar Hydration ----------
+async function initSessionUser(expectedRole = null) {
+  try {
+    const response = await apiFetch('/api/auth/me/');
+    const { user, role } = extractUserAndRole(response);
+    if (user && !user.role && role) user.role = role;
+
+    if (expectedRole && role !== expectedRole) {
+      window.location.href = ROLE_DASHBOARDS[role] || '/login/';
+      return null;
+    }
+
+    renderNavbarForUser(user);
+    return user;
+  } catch (err) {
+    if (expectedRole) {
+      window.location.href = '/login/';
+    }
+    return null;
+  }
+}
+
+function renderNavbarForUser(user) {
+  const navLinks = document.getElementById('navLinks');
+  const navUser = document.getElementById('navUserSection');
+  const roleBadge = document.getElementById('topbarRoleBadge');
+  if (!navLinks || !navUser || !user) return;
+
+  const roleLabels = {
+    student: 'Student Trainee',
+    industry_mentor: 'Industry Mentor',
+    faculty_adviser: 'Faculty Adviser',
+    system_admin: 'System Administrator',
+  };
+
+  const linksByRole = {
+    student: [
+      { label: 'Overview', href: '/student/dashboard/', icon: 'bi-grid-1x2-fill' },
+      { label: 'Attendance & Logs', href: '/student/dashboard/#logs-section', icon: 'bi-clock-history' },
+      { label: 'Weekly Reports', href: '/student/dashboard/#reports-section', icon: 'bi-file-earmark-pdf' },
+      { label: 'Milestones', href: '/student/dashboard/#milestones-section', icon: 'bi-flag' },
+    ],
+    industry_mentor: [
+      { label: 'Mentor Overview', href: '/mentor/dashboard/', icon: 'bi-grid-1x2-fill' },
+      { label: 'Trainee Queue', href: '/mentor/dashboard/#review-queue', icon: 'bi-check2-square' },
+      { label: 'Evaluations', href: '/mentor/dashboard/#evaluations', icon: 'bi-clipboard-data' },
+    ],
+    faculty_adviser: [
+      { label: 'Adviser Overview', href: '/adviser/dashboard/', icon: 'bi-grid-1x2-fill' },
+      { label: 'Advisee Risk Monitor', href: '/adviser/dashboard/#risk-table', icon: 'bi-people' },
+      { label: 'Milestones & Grading', href: '/adviser/dashboard/#grading', icon: 'bi-award' },
+    ],
+    system_admin: [
+      { label: 'Platform Summary', href: '/admin-panel/dashboard/', icon: 'bi-speedometer2' },
+      { label: 'Django Admin', href: '/admin/', icon: 'bi-gear' },
+    ],
+  };
+
+  if (roleBadge) {
+    roleBadge.innerHTML = '';
+    const icon = document.createElement('i');
+    icon.className = 'bi bi-person-badge text-primary';
+    const text = document.createElement('span');
+    text.textContent = roleLabels[user.role] || user.role;
+    roleBadge.append(icon, text);
+  }
+
+  navLinks.innerHTML = '';
+  const currentPath = window.location.pathname;
+  (linksByRole[user.role] || []).forEach(item => {
+    const li = document.createElement('li');
+    li.className = 'nav-item';
+
+    const a = document.createElement('a');
+    const isActive = item.href.split('#')[0] === currentPath && !item.href.includes('#');
+    a.className = `nav-link ${isActive ? 'active' : ''}`;
+    a.href = item.href;
+
+    const iconEl = document.createElement('i');
+    iconEl.className = `bi ${item.icon}`;
+
+    const labelEl = document.createElement('span');
+    labelEl.textContent = item.label;
+
+    a.append(iconEl, labelEl);
+    li.appendChild(a);
+    navLinks.appendChild(li);
+  });
+
+  const displayName = user.full_name || user.username || 'User';
+  const initials = displayName
+    .split(' ')
+    .map(part => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  navUser.innerHTML = '';
+  const card = document.createElement('div');
+  card.className = 'sidebar-user-card d-flex align-items-center justify-content-between gap-2';
+
+  const leftGroup = document.createElement('div');
+  leftGroup.className = 'd-flex align-items-center gap-2 overflow-hidden';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'user-avatar-initials';
+  avatar.textContent = initials || 'U';
+
+  const info = document.createElement('div');
+  info.className = 'overflow-hidden';
+
+  const nameDiv = document.createElement('div');
+  nameDiv.className = 'fw-semibold small text-truncate';
+  nameDiv.textContent = displayName;
+
+  const roleDiv = document.createElement('div');
+  roleDiv.className = 'text-muted text-truncate';
+  roleDiv.style.fontSize = '0.75rem';
+  roleDiv.textContent = roleLabels[user.role] || user.role;
+
+  info.append(nameDiv, roleDiv);
+  leftGroup.append(avatar, info);
+
+  const logoutBtn = document.createElement('button');
+  logoutBtn.type = 'button';
+  logoutBtn.className = 'btn btn-sm btn-outline-secondary border-0';
+  logoutBtn.title = 'Sign out';
+  logoutBtn.setAttribute('aria-label', 'Sign out');
+  logoutBtn.innerHTML = '<i class="bi bi-box-arrow-right"></i>';
+  logoutBtn.addEventListener('click', async () => {
+    try {
+      await apiFetch('/api/auth/logout/', { method: 'POST' });
+    } finally {
+      window.location.href = '/login/';
+    }
+  });
+
+  card.append(leftGroup, logoutBtn);
+  navUser.appendChild(card);
 }
 
 // ---------- Toasts ----------
@@ -89,7 +239,7 @@ function showToast(message, type = 'success') {
 
   const bodyEl = document.createElement('div');
   bodyEl.className = 'toast-body';
-  bodyEl.textContent = message; // textContent => no XSS
+  bodyEl.textContent = message;
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
@@ -106,17 +256,13 @@ function showToast(message, type = 'success') {
   toast.show();
 }
 
-// ---------- XSS helper ----------
-// Prefer element.textContent. Only use this if you must build an innerHTML string.
+// ---------- XSS & Form Helpers ----------
 function escapeHTML(value) {
   const div = document.createElement('div');
   div.textContent = value == null ? '' : String(value);
   return div.innerHTML;
 }
 
-// ---------- Client-side form validation ----------
-// Add `novalidate` to the <form>, then call validateForm(form) in the submit handler.
-// Returns true when valid. Server-side validation is still required.
 function validateForm(form) {
   if (!form.checkValidity()) {
     form.classList.add('was-validated');
@@ -128,7 +274,6 @@ function validateForm(form) {
   return true;
 }
 
-// ---------- Misc ----------
 function debounce(fn, ms = 300) {
   let timer;
   return (...args) => {
@@ -136,15 +281,3 @@ function debounce(fn, ms = 300) {
     timer = setTimeout(() => fn(...args), ms);
   };
 }
-
-// Show Django flash messages (from the messages framework) as toasts
-document.addEventListener('DOMContentLoaded', () => {
-  const el = document.getElementById('django-messages');
-  if (!el) return;
-  try {
-    JSON.parse(el.textContent).forEach(m => {
-      const map = { error: 'danger', success: 'success', warning: 'warning', info: 'info', debug: 'info' };
-      showToast(m.text, map[m.level] || 'info');
-    });
-  } catch (e) { /* ignore malformed JSON */ }
-});

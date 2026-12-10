@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Mentor Dashboard{% endblock %}
+{% block page_heading %}Industry Mentor Workspace{% endblock %}
+
+{% block content %}
+<!-- Top KPI Summary Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Assigned Trainees</span>
+        <span class="kpi-icon-badge bg-primary-subtle text-primary"><i class="bi bi-people-fill"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiAssignedTrainees">0</div>
+      <div class="small text-muted mt-1">Active student placements</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Attendance Queue</span>
+        <span class="kpi-icon-badge bg-warning-subtle text-warning"><i class="bi bi-clock-history"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiPendingAttendance">0</div>
+      <div class="small text-muted mt-1">Shifts awaiting verification</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Daily Logs Queue</span>
+        <span class="kpi-icon-badge bg-info-subtle text-info"><i class="bi bi-journal-check"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiPendingLogs">0</div>
+      <div class="small text-muted mt-1">Task logs needing review</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Workplace Evaluations</span>
+        <span class="kpi-icon-badge bg-success-subtle text-success"><i class="bi bi-clipboard2-check"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiEvaluationsCount">0</div>
+      <div class="small text-muted mt-1" id="kpiEvaluationsSubtext">Submitted / Total</div>
+    </div>
+  </div>
+</div>
+
+<!-- Chart.js Analytics Section -->
+<div class="card-saas p-4 mb-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h2 class="h6 fw-bold mb-0" id="mentorPrimaryChartTitle">Trainee Hours & Risk Overview</h2>
+      <p class="small text-muted mb-0">Live cohort metrics across your supervised placements</p>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshMentorBtn">
+      <i class="bi bi-arrow-clockwise"></i> Refresh Data
+    </button>
+  </div>
+  <div id="mentorChartsGrid" class="row g-4">
+    <div class="col-12">
+      <div style="position: relative; height: 260px; width: 100%;">
+        <canvas id="mentorFallbackChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Verification & Review Queues -->
+<div class="card-saas mb-4" id="review-queue">
+  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3" style="border-color: var(--border-subtle) !important;">
+    <div>
+      <h2 class="h6 fw-bold mb-0">Trainee Verification Queues</h2>
+      <p class="small text-muted mb-0">Verify clock-in/clock-out shifts and approve daily task logs</p>
+    </div>
+
+    <ul class="nav nav-pills" id="queueTabs" role="tablist">
+      <li class="nav-item" role="presentation">
+        <button class="nav-link active btn-sm" id="attendance-tab" data-bs-toggle="tab" data-bs-target="#attendanceQueuePane" type="button" role="tab" aria-controls="attendanceQueuePane" aria-selected="true">
+          Attendance Shifts <span class="badge rounded-pill text-bg-light text-dark ms-1" id="tabAttendanceBadge">0</span>
+        </button>
+      </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link btn-sm" id="logs-tab" data-bs-toggle="tab" data-bs-target="#logsQueuePane" type="button" role="tab" aria-controls="logsQueuePane" aria-selected="false">
+          Daily Task Logs <span class="badge rounded-pill text-bg-light text-dark ms-1" id="tabLogsBadge">0</span>
+        </button>
+      </li>
+    </ul>
+  </div>
+
+  <div class="tab-content">
+    <!-- Tab 1: Attendance Queue -->
+    <div class="tab-pane fade show active" id="attendanceQueuePane" role="tabpanel" aria-labelledby="attendance-tab">
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Trainee</th>
+              <th>Date</th>
+              <th>Time In / Out</th>
+              <th>Rendered</th>
+              <th>Status</th>
+              <th class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody id="mentorAttendanceBody">
+            <tr><td colspan="6" class="text-center text-muted py-4">Loading attendance records...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Daily Logs Queue -->
+    <div class="tab-pane fade" id="logsQueuePane" role="tabpanel" aria-labelledby="logs-tab">
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Trainee</th>
+              <th>Date</th>
+              <th>Accomplished Tasks</th>
+              <th>Status</th>
+              <th class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody id="mentorLogsBody">
+            <tr><td colspan="5" class="text-center text-muted py-4">Loading daily logs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Assigned Trainees & Workplace Evaluations -->
+<div class="card-saas" id="evaluations">
+  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3" style="border-color: var(--border-subtle) !important;">
+    <div>
+      <h2 class="h6 fw-bold mb-0">Assigned Trainees & Workplace Evaluations</h2>
+      <p class="small text-muted mb-0">Monitor OJT completion progress and submit final workplace performance evaluations</p>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2">
+      <input type="search" class="form-control form-control-sm" id="mentorTraineeSearch" placeholder="Search trainee name..." style="width: 220px;" aria-label="Search trainee">
+      <select class="form-select form-select-sm" id="mentorRiskFilter" style="width: 165px;" aria-label="Filter by risk status">
+        <option value="all">All Risk Statuses</option>
+        <option value="on_track">On Track</option>
+        <option value="behind">Behind Schedule</option>
+        <option value="at_risk">At Risk</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-saas mb-0">
+      <thead>
+        <tr>
+          <th>Student Trainee</th>
+          <th>Hours Progress</th>
+          <th>Risk Standing</th>
+          <th>Evaluation Status</th>
+          <th class="text-end">Workplace Evaluation</th>
+        </tr>
+      </thead>
+      <tbody id="mentorPlacementsBody">
+        <tr><td colspan="5" class="text-center text-muted py-4">Loading assigned trainees...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ===== Modal 1: Review Attendance or Daily Log ===== -->
+<div class="modal fade" id="mentorReviewModal" tabindex="-1" aria-labelledby="mentorReviewModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <h3 class="modal-title h5 fw-bold" id="mentorReviewModalLabel">Review Record</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="mentorReviewForm" novalidate>
+        <input type="hidden" id="reviewRecordType">
+        <input type="hidden" id="reviewRecordId">
+        <div class="modal-body">
+          <div class="p-3 rounded mb-3 small" style="background-color: var(--surface-subtle);">
+            <div class="fw-semibold mb-1" id="reviewRecordSummaryTitle">Record Details</div>
+            <div class="text-secondary" id="reviewRecordSummaryBody">--</div>
+          </div>
+
+          <div class="mb-3">
+            <label for="reviewDecisionSelect" class="form-label">Decision</label>
+            <select class="form-select" id="reviewDecisionSelect" name="decision" required>
+              <option value="approved">Approve</option>
+              <option value="rejected">Reject / Flag for Revision</option>
+            </select>
+            <div class="invalid-feedback">Please select a review decision.</div>
+          </div>
+
+          <div class="mb-0">
+            <label for="reviewRemarksInput" class="form-label">Mentor Remarks <span class="text-muted fw-normal">(Required if rejecting)</span></label>
+            <textarea class="form-control" id="reviewRemarksInput" name="remarks" rows="3"
+                      placeholder="Add verification notes or feedback for the trainee..."></textarea>
+            <div class="invalid-feedback">Please explain why this record is being rejected.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submitMentorReviewBtn">Submit Decision</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal 2: Workplace Evaluation Form ===== -->
+<div class="modal fade" id="workplaceEvalModal" tabindex="-1" aria-labelledby="workplaceEvalModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <h3 class="modal-title h5 fw-bold" id="workplaceEvalModalLabel">Workplace Performance Evaluation</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="workplaceEvalForm" novalidate>
+        <input type="hidden" id="evalPlacementId">
+        <input type="hidden" id="evalRecordId">
+        <div class="modal-body">
+          <p class="small text-secondary mb-3">Evaluating Trainee: <strong id="evalTraineeName">Student</strong></p>
+
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-sm-6">
+              <label for="evalAttendancePunctuality" class="form-label">Attendance & Punctuality (1–100)</label>
+              <input type="number" class="form-control" id="evalAttendancePunctuality" name="attendance_score" min="1" max="100" required>
+              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
+            </div>
+            <div class="col-12 col-sm-6">
+              <label for="evalTechnicalCompetence" class="form-label">Technical Competence (1–100)</label>
+              <input type="number" class="form-control" id="evalTechnicalCompetence" name="technical_score" min="1" max="100" required>
+              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
+            </div>
+            <div class="col-12 col-sm-6">
+              <label for="evalWorkEthic" class="form-label">Work Ethic & Professionalism (1–100)</label>
+              <input type="number" class="form-control" id="evalWorkEthic" name="professionalism_score" min="1" max="100" required>
+              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
+            </div>
+            <div class="col-12 col-sm-6">
+              <label for="evalCommunication" class="form-label">Communication & Teamwork (1–100)</label>
+              <input type="number" class="form-control" id="evalCommunication" name="communication_score" min="1" max="100" required>
+              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
+            </div>
+          </div>
+
+          <div class="mb-0">
+            <label for="evalOverallFeedback" class="form-label">Supervisor Strengths & Recommendations</label>
+            <textarea class="form-control" id="evalOverallFeedback" name="feedback" rows="3" minlength="10" required
+                      placeholder="Summarize the trainee's workplace performance, strengths, and areas for growth..."></textarea>
+            <div class="invalid-feedback">Please provide at least 10 characters of evaluation feedback.</div>
+          </div>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary" id="saveEvalDraftBtn" data-submit-mode="draft">
+              Save Draft
+            </button>
+            <button type="submit" class="btn btn-success" id="submitEvalFinalBtn" data-submit-mode="submit">
+              Submit Final Evaluation
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/mentor_dashboard.js' %}"></script>
+{% endblock %}

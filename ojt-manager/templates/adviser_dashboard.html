@@ -1,0 +1,418 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Faculty Adviser Dashboard{% endblock %}
+{% block page_heading %}Faculty Adviser Workspace{% endblock %}
+
+{% block content %}
+<!-- Top KPI Summary Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Advised Trainees</span>
+        <span class="kpi-icon-badge bg-primary-subtle text-primary"><i class="bi bi-mortarboard-fill"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiTotalAdvisees">0</div>
+      <div class="small text-muted mt-1">Assigned OJT placements</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">At Risk / Behind</span>
+        <span class="kpi-icon-badge bg-danger-subtle text-danger"><i class="bi bi-exclamation-triangle-fill"></i></span>
+      </div>
+      <div class="kpi-value text-danger" id="kpiAtRiskCount">0</div>
+      <div class="small text-muted mt-1">Flagged by schedule thresholds</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Weekly Reports Queue</span>
+        <span class="kpi-icon-badge bg-warning-subtle text-warning"><i class="bi bi-file-earmark-pdf-fill"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiPendingReports">0</div>
+      <div class="small text-muted mt-1">PDF reports awaiting review</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Milestone Submissions</span>
+        <span class="kpi-icon-badge bg-info-subtle text-info"><i class="bi bi-award-fill"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiPendingSubmissions">0</div>
+      <div class="small text-muted mt-1">Deliverables awaiting grading</div>
+    </div>
+  </div>
+</div>
+
+<!-- Chart.js Analytics Section -->
+<div class="card-saas p-4 mb-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <h2 class="h6 fw-bold mb-0" id="adviserPrimaryChartTitle">Cohort Risk & Release Readiness Analytics</h2>
+      <p class="small text-muted mb-0">Live monitoring across all advised student placements</p>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="refreshAdviserBtn">
+      <i class="bi bi-arrow-clockwise"></i> Refresh Data
+    </button>
+  </div>
+  <div id="adviserChartsGrid" class="row g-4">
+    <div class="col-12">
+      <div style="position: relative; height: 260px; width: 100%;">
+        <canvas id="adviserFallbackChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AJAX Filterable Advisee Risk Monitor & Academic Grade Release -->
+<div class="card-saas mb-4" id="risk-table">
+  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3" style="border-color: var(--border-subtle) !important;">
+    <div>
+      <h2 class="h6 fw-bold mb-0">Advisee Risk Monitor & Grade Release</h2>
+      <p class="small text-muted mb-0">Filter students by risk standing, inspect mentor evaluations, and release final academic grades</p>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2">
+      <input type="search" class="form-control form-control-sm" id="adviserSearchInput"
+             placeholder="Search student or company..." style="width: 230px;" aria-label="Search advisees">
+      <select class="form-select form-select-sm" id="adviserRiskFilter" style="width: 170px;" aria-label="Filter by risk status">
+        <option value="all">All Risk Statuses</option>
+        <option value="on_track">On Track</option>
+        <option value="behind">Behind Schedule</option>
+        <option value="at_risk">At Risk</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-saas mb-0">
+      <thead>
+        <tr>
+          <th>Student Trainee</th>
+          <th>Host Organization</th>
+          <th>Hours Progress</th>
+          <th>Risk Standing</th>
+          <th>Mentor Eval</th>
+          <th>Academic Grade</th>
+          <th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody id="adviserPlacementsBody">
+        <tr><td colspan="7" class="text-center text-muted py-4">Loading advised placements...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Weekly Reports & Milestone Grading Workspace -->
+<div class="card-saas" id="grading">
+  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3" style="border-color: var(--border-subtle) !important;">
+    <div>
+      <h2 class="h6 fw-bold mb-0">Weekly Reports & Milestone Grading</h2>
+      <p class="small text-muted mb-0">Review uploaded PDF reports, create milestones, and grade student submissions</p>
+    </div>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <ul class="nav nav-pills" id="adviserWorkTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <button class="nav-link active btn-sm" id="adv-reports-tab" data-bs-toggle="tab" data-bs-target="#advReportsPane" type="button" role="tab" aria-controls="advReportsPane" aria-selected="true">
+            Weekly Reports <span class="badge rounded-pill text-bg-light text-dark ms-1" id="advReportsBadge">0</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link btn-sm" id="adv-submissions-tab" data-bs-toggle="tab" data-bs-target="#advSubmissionsPane" type="button" role="tab" aria-controls="advSubmissionsPane" aria-selected="false">
+            Submissions <span class="badge rounded-pill text-bg-light text-dark ms-1" id="advSubmissionsBadge">0</span>
+          </button>
+        </li>
+        <li class="nav-item" role="presentation">
+          <button class="nav-link btn-sm" id="adv-milestones-tab" data-bs-toggle="tab" data-bs-target="#advMilestonesPane" type="button" role="tab" aria-controls="advMilestonesPane" aria-selected="false">
+            Milestones
+          </button>
+        </li>
+      </ul>
+
+      <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#createMilestoneModal">
+        <i class="bi bi-plus-lg"></i> New Milestone
+      </button>
+    </div>
+  </div>
+
+  <div class="tab-content">
+    <!-- Tab 1: Weekly PDF Reports -->
+    <div class="tab-pane fade show active" id="advReportsPane" role="tabpanel" aria-labelledby="adv-reports-tab">
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Week</th>
+              <th>Summary</th>
+              <th>Status</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="adviserReportsBody">
+            <tr><td colspan="5" class="text-center text-muted py-4">Loading weekly reports...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Milestone Submissions -->
+    <div class="tab-pane fade" id="advSubmissionsPane" role="tabpanel" aria-labelledby="adv-submissions-tab">
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Milestone</th>
+              <th>Attempt</th>
+              <th>Status / Score</th>
+              <th class="text-end">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="adviserSubmissionsBody">
+            <tr><td colspan="5" class="text-center text-muted py-4">Loading milestone submissions...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 3: Managed Milestones -->
+    <div class="tab-pane fade" id="advMilestonesPane" role="tabpanel" aria-labelledby="adv-milestones-tab">
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Target Student / Scope</th>
+              <th>Due Date</th>
+              <th>Status</th>
+              <th class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody id="adviserMilestonesBody">
+            <tr><td colspan="5" class="text-center text-muted py-4">Loading milestones...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal 1: Review Weekly PDF Report ===== -->
+<div class="modal fade" id="weeklyReportReviewModal" tabindex="-1" aria-labelledby="weeklyReportReviewModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <h3 class="modal-title h5 fw-bold" id="weeklyReportReviewModalLabel">Review Weekly Report</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="weeklyReportReviewForm" novalidate>
+        <input type="hidden" id="reviewReportId">
+        <div class="modal-body">
+          <div class="p-3 rounded mb-3 small" style="background-color: var(--surface-subtle);">
+            <div class="fw-semibold mb-1" id="reviewReportTitle">Report</div>
+            <div class="text-secondary" id="reviewReportSummary">--</div>
+          </div>
+
+          <div class="mb-3">
+            <label for="reportReviewDecision" class="form-label">Review Decision</label>
+            <select class="form-select" id="reportReviewDecision" name="decision" required>
+              <option value="approved">Approve Report</option>
+              <option value="revision_requested">Request Revision</option>
+            </select>
+            <div class="invalid-feedback">Please choose a decision.</div>
+          </div>
+
+          <div class="mb-0">
+            <label for="reportReviewRemarks" class="form-label">Adviser Feedback</label>
+            <textarea class="form-control" id="reportReviewRemarks" name="remarks" rows="3"
+                      placeholder="Provide feedback or required revisions..."></textarea>
+            <div class="invalid-feedback">Please explain the required revisions.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submitReportReviewBtn">Save Decision</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal 2: Create New Milestone ===== -->
+<div class="modal fade" id="createMilestoneModal" tabindex="-1" aria-labelledby="createMilestoneModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <h3 class="modal-title h5 fw-bold" id="createMilestoneModalLabel">Create OJT / Capstone Milestone</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="createMilestoneForm" novalidate>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label for="milestonePlacementSelect" class="form-label">Advisee Placement</label>
+            <select class="form-select" id="milestonePlacementSelect" name="placement_id" required>
+              <option value="">Select student placement...</option>
+            </select>
+            <div class="invalid-feedback">Please select a placement.</div>
+          </div>
+
+          <div class="mb-3">
+            <label for="milestoneTitleInput" class="form-label">Milestone Title</label>
+            <input type="text" class="form-control" id="milestoneTitleInput" name="title"
+                   placeholder="e.g. Midterm System Architecture Deliverable" required>
+            <div class="invalid-feedback">Please enter a milestone title.</div>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-7">
+              <label for="milestoneDueDateInput" class="form-label">Due Date</label>
+              <input type="date" class="form-control" id="milestoneDueDateInput" name="due_date" required>
+              <div class="invalid-feedback">Select a due date.</div>
+            </div>
+            <div class="col-5">
+              <label for="milestoneMaxScoreInput" class="form-label">Max Score</label>
+              <input type="number" class="form-control" id="milestoneMaxScoreInput" name="maximum_score" value="100" min="1" max="1000" required>
+              <div class="invalid-feedback">Enter a valid max score.</div>
+            </div>
+          </div>
+
+          <div class="mb-0">
+            <label for="milestoneDescInput" class="form-label">Instructions / Deliverable Scope</label>
+            <textarea class="form-control" id="milestoneDescInput" name="description" rows="3" required
+                      placeholder="Specify expected file formats and evaluation criteria..."></textarea>
+            <div class="invalid-feedback">Please provide milestone instructions.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submitCreateMilestoneBtn">Create Milestone</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal 3: Grade Milestone Submission ===== -->
+<div class="modal fade" id="milestoneGradeModal" tabindex="-1" aria-labelledby="milestoneGradeModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <h3 class="modal-title h5 fw-bold" id="milestoneGradeModalLabel">Grade Milestone Submission</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="milestoneGradeForm" novalidate>
+        <input type="hidden" id="gradeSubmissionId">
+        <div class="modal-body">
+          <p class="small text-secondary mb-3">Grading: <strong id="gradeSubmissionTitle">Submission</strong></p>
+
+          <div class="row g-3 mb-3">
+            <div class="col-6">
+              <label for="gradeDecisionSelect" class="form-label">Outcome</label>
+              <select class="form-select" id="gradeDecisionSelect" name="decision" required>
+                <option value="approved">Approve & Grade</option>
+                <option value="revision_requested">Request Revision</option>
+              </select>
+            </div>
+            <div class="col-6">
+              <label for="gradeScoreInput" class="form-label">Score</label>
+              <input type="number" class="form-control" id="gradeScoreInput" name="score" min="0" step="0.5" required>
+              <div class="invalid-feedback">Enter a valid numeric score.</div>
+            </div>
+          </div>
+
+          <div class="mb-0">
+            <label for="gradeFeedbackInput" class="form-label">Grading Rubric Notes</label>
+            <textarea class="form-control" id="gradeFeedbackInput" name="feedback" rows="3" required
+                      placeholder="Provide evaluation feedback for the student..."></textarea>
+            <div class="invalid-feedback">Please enter grading feedback.</div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submitGradeBtn">Submit Grade</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Modal 4: Academic Evaluation & Final Grade Release ===== -->
+<div class="modal fade" id="academicEvalModal" tabindex="-1" aria-labelledby="academicEvalModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header">
+        <h3 class="modal-title h5 fw-bold" id="academicEvalModalLabel">Final Academic Evaluation & Grade Release</h3>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form id="academicEvalForm" novalidate>
+        <input type="hidden" id="acadEvalPlacementId">
+        <input type="hidden" id="acadEvalRecordId">
+        <div class="modal-body">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+            <div>
+              <div class="small text-muted">Student Trainee</div>
+              <div class="fw-bold" id="acadEvalStudentName">--</div>
+            </div>
+            <span class="badge rounded-pill text-bg-light border" id="acadEvalStatusBadge">Draft</span>
+          </div>
+
+          <!-- Release Readiness Blockers Box -->
+          <div id="acadReleaseBlockersBox" class="alert alert-warning d-none small mb-3" role="alert">
+            <div class="fw-bold mb-1"><i class="bi bi-shield-exclamation me-1"></i> Release-Readiness Requirements</div>
+            <ul class="mb-0 ps-3" id="acadReleaseBlockersList"></ul>
+          </div>
+
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-sm-4">
+              <label for="acadReportQualityScore" class="form-label">Report Quality (1–100)</label>
+              <input type="number" class="form-control" id="acadReportQualityScore" name="report_quality_score" min="1" max="100" required>
+              <div class="invalid-feedback">1–100 required.</div>
+            </div>
+            <div class="col-12 col-sm-4">
+              <label for="acadMilestoneScore" class="form-label">Milestone Mastery (1–100)</label>
+              <input type="number" class="form-control" id="acadMilestoneScore" name="milestone_score" min="1" max="100" required>
+              <div class="invalid-feedback">1–100 required.</div>
+            </div>
+            <div class="col-12 col-sm-4">
+              <label for="acadFinalGradeInput" class="form-label">Final Academic Grade</label>
+              <input type="number" class="form-control" id="acadFinalGradeInput" name="final_grade" min="1" max="100" step="0.01" required>
+              <div class="invalid-feedback">Enter final numeric grade.</div>
+            </div>
+          </div>
+
+          <div class="mb-0">
+            <label for="acadFeedbackInput" class="form-label">Faculty Adviser Final Remarks</label>
+            <textarea class="form-control" id="acadFeedbackInput" name="feedback" rows="3" minlength="10" required
+                      placeholder="Final academic assessment remarks..."></textarea>
+            <div class="invalid-feedback">Please provide at least 10 characters of final remarks.</div>
+          </div>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-outline-primary" id="saveAcadDraftBtn">Save Draft</button>
+            <button type="submit" class="btn btn-success" id="releaseAcadGradeBtn">
+              <i class="bi bi-check2-circle me-1"></i> Release Final Grade
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/adviser_dashboard.js' %}"></script>
+{% endblock %}

@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Sign In{% endblock %}
+
+{% block layout %}
+<div class="container-fluid p-0 auth-split-wrapper">
+  <div class="row g-0 min-vh-100">
+
+<!-- Left Brand Showcase Panel (Desktop) -->
+    <div class="col-lg-6 d-none d-lg-flex flex-column justify-content-between p-5 auth-brand-panel">
+      <div class="position-relative">
+        <a class="brand-mark text-white" href="/">
+          <span class="brand-icon"><i class="bi bi-clock-history"></i></span>
+          <span>Clock<span style="color: #60a5fa;">In</span>EDU</span>
+        </a>
+      </div>
+
+      <div class="position-relative my-auto py-4" style="max-width: 480px;">
+        <span class="badge rounded-pill px-3 py-2 mb-3" style="background: rgba(96, 165, 250, 0.16); color: #93c5fd; font-weight: 600;">
+          Enterprise Internship & Capstone Portal
+        </span>
+        <h1 class="display-6 fw-bold text-white mb-3">
+          Structured OJT tracking from first clock-in to final grade.
+        </h1>
+        <p class="text-white-50 mb-4">
+          Verified attendance timestamps, weekly PDF reporting, milestone submissions, and multi-role mentor & faculty evaluations in one unified workspace.
+        </p>
+
+        <div class="d-flex flex-column gap-3">
+          <div class="auth-feature-card p-3 d-flex align-items-start gap-3">
+            <div class="text-info fs-5"><i class="bi bi-check-circle-fill"></i></div>
+            <div>
+              <div class="fw-semibold text-white small">Real-Time Hours & Progress Analytics</div>
+              <div class="text-white-50 small">Automated rendered-hour calculations and risk-status monitoring.</div>
+            </div>
+          </div>
+          <div class="auth-feature-card p-3 d-flex align-items-start gap-3">
+            <div class="text-info fs-5"><i class="bi bi-shield-lock-fill"></i></div>
+            <div>
+              <div class="fw-semibold text-white small">Role-Scoped Workflows</div>
+              <div class="text-white-50 small">Dedicated portals for Trainees, Industry Mentors, and Faculty Advisers.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="position-relative small text-white-50">
+        © 2026 ClockInEDU · BSCS Senior Capstone System
+      </div>
+    </div>
+
+    <!-- Right Sign-In Form Panel -->
+    <div class="col-12 col-lg-6 d-flex flex-column justify-content-center align-items-center p-4 p-sm-5">
+      <div class="w-100" style="max-width: 410px;">
+        <!-- Mobile Brand Header -->
+        <div class="d-lg-none mb-4">
+          <a class="brand-mark" href="/">
+            <span class="brand-icon"><i class="bi bi-clock-history"></i></span>
+            <span>Clock<span class="brand-accent-text">In</span>EDU</span>
+          </a>
+        </div>
+
+        <h2 class="h3 fw-bold mb-1">Sign in to your account</h2>
+        <p class="text-secondary mb-4">Enter your institutional credentials to access your OJT workspace.</p>
+
+        <div id="loginAlert" class="alert alert-danger d-none align-items-center gap-2 small" role="alert">
+          <i class="bi bi-exclamation-triangle-fill"></i>
+          <span id="loginAlertText"></span>
+        </div>
+
+        <form id="loginForm" novalidate>
+          <div class="mb-3">
+            <label for="username" class="form-label">Username</label>
+            <div class="input-group">
+              <span class="input-group-text bg-white text-muted"><i class="bi bi-person"></i></span>
+              <input type="text" class="form-control" id="username" name="username" placeholder="e.g. jdelacruz" required autocomplete="username">
+              <div class="invalid-feedback">Please enter your username.</div>
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label for="password" class="form-label">Password</label>
+            <div class="input-group">
+              <span class="input-group-text bg-white text-muted"><i class="bi bi-lock"></i></span>
+              <input type="password" class="form-control" id="password" name="password" placeholder="Enter your password" required autocomplete="current-password">
+              <button class="btn btn-outline-secondary" type="button" id="togglePassword" aria-label="Show password">
+                <i class="bi bi-eye"></i>
+              </button>
+              <div class="invalid-feedback">Please enter your password.</div>
+            </div>
+          </div>
+
+          <button type="submit" id="loginBtn" class="btn btn-primary w-100 py-2 d-flex align-items-center justify-content-center gap-2">
+            <span>Sign In</span>
+            <i class="bi bi-arrow-right"></i>
+          </button>
+        </form>
+
+        <div class="mt-4 pt-3 border-top text-center small text-muted">
+          Protected by session & CSRF security controls.
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+  // Attach UI toggle immediately before any async API calls
+  const passwordInput = document.getElementById('password');
+  const toggleBtn = document.getElementById('togglePassword');
+
+  if (passwordInput && toggleBtn) {
+    toggleBtn.addEventListener('click', () => {
+      const isHidden = passwordInput.getAttribute('type') === 'password';
+      passwordInput.setAttribute('type', isHidden ? 'text' : 'password');
+      toggleBtn.innerHTML = isHidden
+        ? '<i class="bi bi-eye-slash"></i>'
+        : '<i class="bi bi-eye"></i>';
+      toggleBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+    });
+  }
+
+  // Check if user already has an active session
+  if (typeof initSessionUser === 'function') {
+    const existingUser = await initSessionUser();
+    if (existingUser && ROLE_DASHBOARDS[existingUser.role]) {
+      window.location.href = ROLE_DASHBOARDS[existingUser.role];
+      return;
+    }
+  }
+
+  const form = document.getElementById('loginForm');
+  const alertBox = document.getElementById('loginAlert');
+  const alertText = document.getElementById('loginAlertText');
+  const loginBtn = document.getElementById('loginBtn');
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    alertBox.classList.add('d-none');
+    alertBox.classList.remove('d-flex');
+
+    if (!validateForm(form)) return;
+
+    loginBtn.disabled = true;
+    loginBtn.innerHTML = '<span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span>Signing in...</span>';
+
+    try {
+      const loginRes = await apiFetch('/api/auth/login/', {
+        method: 'POST',
+        body: {
+          username: document.getElementById('username').value.trim(),
+          password: passwordInput.value,
+        },
+      });
+
+      let { role } = extractUserAndRole(loginRes);
+            if (!role) {
+              const meRes = await apiFetch('/api/auth/me/');
+              role = extractUserAndRole(meRes).role;
+            }
+
+            if (!role || !ROLE_DASHBOARDS[role]) {
+              throw new Error(`Signed in, but role "${role || 'missing'}" is not recognized.`);
+            }
+
+            window.location.href = ROLE_DASHBOARDS[role];
+    } catch (err) {
+      alertText.textContent = err.message;
+      alertBox.classList.remove('d-none');
+      alertBox.classList.add('d-flex');
+      loginBtn.disabled = false;
+      loginBtn.innerHTML = '<span>Sign In</span><i class="bi bi-arrow-right"></i>';
+    }
+  });
+});
+</script>
+{% endblock %}

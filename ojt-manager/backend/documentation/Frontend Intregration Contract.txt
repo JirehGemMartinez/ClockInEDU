@@ -1,0 +1,17 @@
+const csrfResponse = await fetch("/api/auth/csrf/");
+const csrfData = await csrfResponse.json();
+
+const response = await fetch("/api/auth/login/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfData.csrfToken
+    },
+    body: JSON.stringify({
+        username: username,
+        password: password
+    })
+});
+
+const result = await response.json();

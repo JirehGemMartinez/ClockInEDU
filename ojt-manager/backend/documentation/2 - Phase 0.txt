@@ -1,0 +1,550 @@
+# OJT MANAGER
+## Phase 0 — Requirements and Workflow Specification
+
+**Project Title:** Automated Internship & Capstone Tracking System (OJT Manager)
+**Technology:** Python, Django, MySQL (XAMPP)
+**Development Team:** Two Members
+**Backend Development:** Django / Python
+**Frontend Development:** HTML5, Bootstrap 5, JavaScript ES6+
+**Database:** MySQL
+**Document Version:** 1.0
+**Date:** December 4, 2026
+**Development Stage:** Phase 0 — Requirements Finalization
+
+---
+
+# 1. PROJECT OVERVIEW
+
+## 1.1 Project Description
+
+OJT Manager is a centralized web-based application designed to manage and monitor student internship activities, attendance, rendered hours, daily accomplishment logs, weekly reports, and academic evaluations.
+
+The system establishes a connection between students, their respective Industry Mentors, and Faculty Advisers to facilitate workplace supervision and academic monitoring throughout the internship period.
+
+The system distinguishes workplace supervision from academic evaluation. Industry Mentors oversee the student's actual company activities, validate attendance, approve rendered hours, and assess workplace performance. Faculty Advisers monitor academic OJT completion, review required submissions, and assign the student's academic grade.
+
+## 1.2 Project Objectives
+
+The system aims to:
+
+1. Provide a centralized platform for recording student attendance and daily internship activities.
+2. Automate the calculation and monitoring of rendered OJT hours.
+3. Facilitate workplace supervision through daily log review, hour approval, and performance evaluation.
+4. Provide a system for submitting and reviewing weekly accomplishment reports and other OJT requirements.
+5. Allow Faculty Advisers to monitor student progress and evaluate internship completion.
+6. Maintain organized, reliable, and access-controlled internship records.
+
+## 1.3 System Philosophy
+
+OJT Manager follows an actual company-based internship arrangement.
+
+Students remain enrolled in their academic institution while performing assigned activities within their respective host companies.
+
+The Industry Mentor serves as the student's direct workplace supervisor, while the Faculty Adviser represents the academic institution responsible for monitoring and grading the completed OJT.
+
+The system is not intended to replace company HR systems or manage general employee information.
+
+---
+
+# 2. STAKEHOLDERS AND USER ROLES
+
+## 2.1 Student Trainee
+
+**Description:** The student performing the internship within an assigned host organization.
+
+**Responsibilities:**
+- Record daily clock-in and clock-out timestamps.
+- Submit daily activity and accomplishment logs.
+- Upload weekly accomplishment reports in PDF format.
+- Submit required OJT milestones and documentation.
+- Monitor approved rendered hours.
+- View OJT completion percentage.
+- Review feedback and evaluation results.
+
+## 2.2 Industry Mentor
+
+**Description:** The company representative directly responsible for supervising the assigned student throughout the internship.
+
+**Responsibilities:**
+- Supervise the student's workplace activities.
+- Monitor assigned trainees.
+- Review daily activity logs.
+- Verify attendance records and rendered hours.
+- Approve or reject rendered hours.
+- Provide feedback on submitted daily activities.
+- Assess the student's workplace performance.
+- Submit performance evaluations for academic assessment.
+
+## 2.3 Faculty Adviser
+
+**Description:** The academic representative responsible for monitoring and evaluating the student's completed internship requirements.
+
+**Responsibilities:**
+- Monitor assigned students.
+- Review approved rendered-hour records.
+- Review weekly accomplishment reports.
+- Review required OJT documentation and milestone submissions.
+- Review Industry Mentor performance evaluations.
+- Evaluate completed OJT requirements.
+- Assign the student's academic OJT grade.
+- Monitor student progress and identify students requiring academic intervention.
+
+## 2.4 System Administrator
+
+**Description:** A supporting technical account responsible for system maintenance and configuration.
+
+**Responsibilities:**
+- Manage user accounts and account status.
+- Configure system-level settings.
+- Maintain initial organization and internship assignment records.
+- Manage authorized system access.
+
+The System Administrator is a supporting implementation role. The three operational stakeholders remain Student Trainee, Industry Mentor, and Faculty Adviser.
+
+---
+
+# 3. FUNCTIONAL REQUIREMENTS
+
+Functional requirements describe the operations that the system must provide.
+
+| ID | Module | Functional Requirement |
+|---|---|---|
+| FR-01 | Authentication | The system shall allow registered users to authenticate. |
+| FR-02 | Role Management | The system shall restrict application functions according to user roles and permissions. |
+| FR-03 | Internship Management | The system shall maintain student internship assignments, host organizations, Industry Mentors, and Faculty Advisers. |
+| FR-04 | Attendance | The system shall allow students to record one clock-in and one clock-out per working day. |
+| FR-05 | Daily Logs | The system shall allow students to submit daily internship activity logs. |
+| FR-06 | Attendance Review | The system shall allow Industry Mentors to review attendance and submitted daily activities. |
+| FR-07 | Hour Approval | The system shall allow Industry Mentors to approve or reject rendered OJT hours. |
+| FR-08 | Hour Calculation | The system shall automatically calculate rendered hours using recorded attendance timestamps. |
+| FR-09 | Progress Monitoring | The system shall calculate the student's OJT completion percentage using approved rendered hours. |
+| FR-10 | Weekly Reports | The system shall allow students to upload weekly accomplishment reports in PDF format. |
+| FR-11 | Report Review | The system shall allow Faculty Advisers to review submitted weekly accomplishment reports. |
+| FR-12 | Workplace Evaluation | The system shall allow Industry Mentors to evaluate the student's actual workplace performance. |
+| FR-13 | Milestone Management | The system shall support the submission and review of required OJT milestones. |
+| FR-14 | Academic Evaluation | The system shall allow Faculty Advisers to evaluate completed OJT requirements and assign academic grades. |
+| FR-15 | Risk Monitoring | The system shall provide authorized supervisors with student progress and risk-status information. |
+| FR-16 | Dashboard | The system shall provide role-appropriate dashboards displaying relevant OJT information. |
+| FR-17 | Data Retrieval | The system shall support asynchronous data retrieval and updates through JSON endpoints. |
+
+**Reference:** ICT 07 Project Specification, Option C, System Architecture and Technical Specifications.
+
+---
+
+# 4. BUSINESS RULES
+
+Business rules define the conditions and restrictions governing the system's operations.
+
+## 4.1 Internship Assignment Rules
+
+**BR-01:** Every student must have an assigned internship placement before recording attendance.
+
+**BR-02:** An internship placement must identify:
+- Assigned student.
+- Host organization.
+- Industry Mentor.
+- Faculty Adviser.
+- Required OJT hours.
+- Internship start date.
+- Internship end date.
+
+**BR-03:** A student may only access their own internship records.
+
+**BR-04:** Industry Mentors may only access students assigned to their supervision.
+
+**BR-05:** Faculty Advisers may only access students assigned to their academic supervision.
+
+## 4.2 Attendance Rules
+
+**BR-06:** Students shall have one clock-in and one clock-out record per working day.
+
+**BR-07:** The system shall generate attendance timestamps using the server's time.
+
+**BR-08:** A student cannot clock in again when an attendance record for that working day is already active.
+
+**BR-09:** Clock-out timestamps must occur after clock-in timestamps.
+
+**BR-10:** Attendance records must be associated with the student's active internship placement.
+
+**BR-11:** Students cannot directly approve or modify their official rendered hours.
+
+**BR-12:** Attendance corrections must undergo Industry Mentor review.
+
+**BR-13:** Break deductions, when applicable, must follow the applicable company or institutional OJT policy. Separate break clock-in and clock-out transactions are not included in the baseline attendance workflow.
+
+## 4.3 Daily Activity Log Rules
+
+**BR-14:** Students must submit a daily activity log describing their actual internship work.
+
+**BR-15:** Daily logs must be associated with the corresponding internship placement and working date.
+
+**BR-16:** Submitted logs must enter a pending-review state.
+
+**BR-17:** Industry Mentors are responsible for reviewing daily activity logs.
+
+**BR-18:** Industry Mentors may approve or reject submitted logs.
+
+**BR-19:** Rejected logs must contain a reviewer comment explaining the reason.
+
+**BR-20:** Approved logs and corresponding attendance records contribute to the student's approved rendered-hour total.
+
+## 4.4 Rendered-Hour Rules
+
+**BR-21:** The system shall calculate attendance duration automatically.
+
+**BR-22:** Rendered hours shall not be manually determined by the student.
+
+**BR-23:** Only Industry Mentor-approved rendered hours contribute to official OJT completion.
+
+**BR-24:** Pending and rejected hours shall not contribute to the approved-hour total.
+
+**BR-25:** The system shall calculate the remaining required hours.
+
+**BR-26:** The Faculty Adviser shall be able to monitor the student's accumulated approved hours.
+
+## 4.5 Weekly Accomplishment Report Rules
+
+**BR-27:** Students shall submit weekly accomplishment reports in PDF format.
+
+**BR-28:** Uploaded files must undergo extension, size, and file-content validation.
+
+**BR-29:** Weekly reports must be associated with the submitting student's internship placement and reporting period.
+
+**BR-30:** Submitted weekly reports shall be reviewed by the Faculty Adviser.
+
+**BR-31:** Faculty Advisers may provide feedback or request corrections.
+
+## 4.6 Workplace Performance Evaluation Rules
+
+**BR-32:** Industry Mentors shall evaluate the student's actual workplace performance.
+
+**BR-33:** Evaluations must be associated with the appropriate internship placement and evaluator.
+
+**BR-34:** Evaluation records must include assessment results and appropriate feedback.
+
+**BR-35:** Workplace performance evaluations shall be made available to the assigned Faculty Adviser for academic assessment.
+
+## 4.7 Academic Evaluation Rules
+
+**BR-36:** Faculty Advisers are responsible for assigning the student's academic OJT grade.
+
+**BR-37:** Academic assessment shall consider:
+- Total approved rendered hours.
+- Industry Mentor workplace performance evaluation.
+- Required weekly accomplishment reports.
+- Required OJT milestones and other academic documentation.
+
+**BR-38:** Grade calculations and assessment weights must follow the institution's prescribed grading criteria.
+
+**BR-39:** Students must be able to view their released evaluation results and applicable feedback.
+
+---
+
+# 5. ATTENDANCE AND OJT HOUR CALCULATION
+
+## 5.1 Attendance Process
+
+The attendance workflow follows the student's normal company working day.
+
+1. Student accesses the attendance page.
+2. Student records clock-in.
+3. Student performs assigned company activities.
+4. Student records clock-out.
+5. Student submits a daily activity log.
+6. Industry Mentor reviews the attendance and activity record.
+7. Industry Mentor approves or rejects the rendered hours.
+8. Approved hours are included in the accumulated OJT total.
+
+## 5.2 Rendered-Hour Formula
+
+The system shall calculate the elapsed duration using:
+
+**Elapsed Time = Clock-out Timestamp − Clock-in Timestamp**
+
+When a company or institutional policy specifies an unpaid break deduction:
+
+**Net Rendered Hours = Elapsed Hours − Applicable Break Deduction**
+
+The applicable break policy shall be configurable rather than assuming a universal company schedule.
+
+## 5.3 OJT Completion Formula
+
+**OJT Completion Percentage:**
+
+Completion Percentage = (Total Approved Hours / Required OJT Hours) × 100
+
+**Remaining Hours:**
+
+Remaining Hours = Required OJT Hours − Total Approved Hours
+
+Pending or rejected rendered hours shall not be included in these calculations.
+
+---
+
+# 6. OJT PROGRESS AND RISK MONITORING
+
+The system shall provide progress monitoring based on accumulated approved OJT hours and internship requirements.
+
+## 6.1 Progress Information
+
+The system shall display:
+- Required OJT hours.
+- Total approved rendered hours.
+- Pending rendered hours.
+- Rejected rendered hours.
+- Remaining required hours.
+- Completion percentage.
+
+## 6.2 Risk Classification
+
+The system shall support student monitoring based on expected internship progress and actual approved completion.
+
+The following are proposed classifications:
+
+| Status | Description |
+|---|---|
+| On Track | Student is progressing according to the expected OJT schedule. |
+| At Risk | Student is falling behind expected progress. |
+| Critical | Student has a significant completion delay or overdue requirement. |
+
+Risk thresholds shall be configurable according to institutional requirements.
+
+Pending approvals must be distinguishable from actual attendance deficiencies so students are not incorrectly classified as behind schedule simply because mentor reviews are outstanding.
+
+---
+
+# 7. SYSTEM SCOPE AND LIMITATIONS
+
+## 7.1 Included Features
+
+The initial OJT Manager implementation includes:
+
+1. Multi-role authentication and authorization.
+2. Student and internship placement management.
+3. Host organization and supervisor assignment records.
+4. One clock-in and clock-out per working day.
+5. Daily activity log submission.
+6. Industry Mentor attendance review and hour approval.
+7. Automated rendered-hour calculation.
+8. Student OJT completion monitoring.
+9. Weekly PDF accomplishment report submission.
+10. Faculty Adviser report review.
+11. Industry Mentor workplace performance evaluation.
+12. OJT milestone submission and grading.
+13. Faculty Adviser academic evaluation.
+14. Supervisor progress and risk monitoring.
+15. Role-based dashboards and asynchronous data operations.
+
+## 7.2 Excluded Features
+
+The initial implementation does not include:
+
+- Employee payroll processing.
+- Company HR management.
+- Medical or patient records.
+- Biometric attendance hardware integration.
+- Recruitment and employee hiring.
+- Employee salary and benefits management.
+- General company task-management software.
+- Separate break attendance transactions.
+- Mobile application development.
+- Direct integration with external university databases.
+
+The system shall only maintain information necessary for student internship monitoring, supervision, documentation, and academic evaluation.
+
+---
+
+# 8. NON-FUNCTIONAL REQUIREMENTS
+
+## 8.1 Security
+
+**NFR-01:** User passwords shall be securely hashed.
+
+**NFR-02:** State-changing requests shall implement CSRF protection.
+
+**NFR-03:** User-submitted content shall be safely escaped before display.
+
+**NFR-04:** Users shall only access authorized records.
+
+**NFR-05:** Database operations shall use Django ORM or properly parameterized queries.
+
+**NFR-06:** Application credentials and secret keys shall be maintained through environment variables.
+
+**NFR-07:** Uploaded PDF documents shall undergo validation and access control.
+
+## 8.2 Database
+
+**NFR-08:** Database relationships shall follow Third Normal Form (3NF).
+
+**NFR-09:** Primary keys and foreign keys shall be explicitly defined.
+
+**NFR-10:** Appropriate indexes shall be established for frequently queried fields.
+
+**NFR-11:** Database constraints shall preserve the integrity of critical records.
+
+## 8.3 Performance and Usability
+
+**NFR-12:** The application shall support asynchronous operations using JavaScript Fetch API.
+
+**NFR-13:** At least three core operations shall function without full-page refreshes.
+
+**NFR-14:** Dashboard visualizations shall use Chart.js with asynchronously retrieved JSON data.
+
+**NFR-15:** The interface shall be responsive across desktop, tablet, and mobile screen sizes.
+
+## 8.4 Maintainability
+
+**NFR-16:** Backend components shall follow separation of concerns.
+
+**NFR-17:** Application modules shall be organized according to their responsibilities.
+
+**NFR-18:** The project shall use Git for collaborative source-code management.
+
+**NFR-19:** The repository shall include a README containing installation and execution instructions.
+
+---
+
+# 9. INITIAL ACCEPTANCE CRITERIA
+
+The following conditions shall be used to determine whether the foundational requirements have been correctly implemented.
+
+| ID | Acceptance Criteria |
+|---|---|
+| AC-01 | Registered students and supervisors can authenticate. |
+| AC-02 | Unauthorized role access is rejected. |
+| AC-03 | A student can record one clock-in and one clock-out per working day. |
+| AC-04 | The system prevents duplicate active attendance records. |
+| AC-05 | The system correctly calculates elapsed attendance duration. |
+| AC-06 | Industry Mentors can approve and reject attendance and daily logs for their assigned students. |
+| AC-07 | Rejected records are excluded from approved-hour totals. |
+| AC-08 | Approved rendered hours are accumulated correctly. |
+| AC-09 | Students can upload valid weekly PDF reports. |
+| AC-10 | Faculty Advisers can review assigned students' weekly reports. |
+| AC-11 | Industry Mentors can submit workplace performance evaluations. |
+| AC-12 | Faculty Advisers can evaluate OJT completion and assign academic grades. |
+| AC-13 | Completion percentages match the approved-hour records. |
+| AC-14 | Unauthorized users cannot download private student documents. |
+| AC-15 | Dashboard data can be retrieved through asynchronous endpoints. |
+
+---
+
+# 10. TECHNICAL IMPLEMENTATION BASELINE
+
+| Component | Selected Technology |
+|---|---|
+| Programming Language | Python |
+| Backend Framework | Django |
+| Database | MySQL |
+| Database Environment | XAMPP |
+| Database Access | Django ORM |
+| Frontend | HTML5, CSS3, Bootstrap 5 |
+| Frontend Logic | JavaScript ES6+ |
+| Asynchronous Communication | Fetch API |
+| Dashboard Visualization | Chart.js |
+| Version Control | Git and GitHub |
+| Configuration | Python dotenv / `.env` |
+| File Upload | Django File Handling and Validators |
+
+The project shall follow the repository organization specified in the ICT 07 guidelines, with backend source code, static assets, templates, documentation, environment templates, and setup instructions.
+
+---
+
+# 11. ITEMS GOVERNED BY INSTITUTIONAL POLICY
+
+The following values must be configurable or taken from official institutional instructions rather than arbitrarily hardcoded:
+
+1. Total required OJT hours.
+2. Internship start and end dates.
+3. Applicable attendance and break policies.
+4. Weekly accomplishment report format and submission schedule.
+5. Required OJT milestones.
+6. Workplace performance evaluation criteria.
+7. Academic grading rubric and percentage weights.
+8. Risk classification thresholds.
+9. Attendance correction procedures.
+
+These items do not change the established stakeholder responsibilities or primary system workflow.
+
+---
+
+# 12. PHASE 0 COMPLETION DELIVERABLES
+
+At the end of Phase 0, the project shall have the following documented foundations:
+
+| Deliverable | Description |
+|---|---|
+| D-01 | Project Description and Objectives |
+| D-02 | Stakeholder and Role Specification |
+| D-03 | Functional Requirements |
+| D-04 | Business Rules |
+| D-05 | Attendance and Hour Calculation Specification |
+| D-06 | Internship Process Workflows |
+| D-07 | System Scope and Limitations |
+| D-08 | Non-Functional Requirements |
+| D-09 | Initial Acceptance Criteria |
+| D-10 | Technical Implementation Baseline |
+
+**Phase 0 Exit Condition:** Requirements, stakeholder responsibilities, core business rules, and the primary OJT workflows are documented sufficiently to begin detailed system architecture and database design.
+
+---
+
+# 13. REFERENCES AND TECHNICAL BASIS
+
+## 13.1 Primary Project Reference
+
+**[C1] ICT 07: Web Design and Development.**
+*Project Specification: Comprehensive Implementation Guidelines, Architectural Standards, and Assessment Rubric for 4BSCS Students.*
+
+Relevant sections:
+
+- Section 1.1 — Approved Technology Stack Matrix.
+- Section 2 — Option C: Automated Internship & Capstone Tracking System.
+- Section 3.1 — Backend Architecture and Database Rules.
+- Section 3.2 — Frontend UI/UX and Asynchronous JavaScript Rules.
+- Section 3.3 — Mandatory Web Security Controls.
+- Section 4 — Comprehensive Assessment and Grading Rubric.
+- Section 7 — Repository Structure and Submission Rules.
+
+## 13.2 Technical References
+
+**[R1] Django Software Foundation. — Security in Django.**
+
+https://docs.djangoproject.com/en/6.1/topics/security/
+
+Basis: CSRF protection, XSS protection, SQL injection prevention, secure cookies, and application security.
+
+**[R2] Django Software Foundation. — Customizing Authentication in Django.**
+
+https://docs.djangoproject.com/en/6.1/topics/auth/customizing/
+
+Basis: Custom user model implementation and the recommendation to configure `AUTH_USER_MODEL` before the first database migration.
+
+**[R3] OWASP Foundation. — Authorization Cheat Sheet.**
+
+https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html
+
+Basis: Least privilege, deny-by-default authorization, and access-control validation.
+
+**[R4] OWASP Foundation. — File Upload Cheat Sheet.**
+
+https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+
+Basis: File type validation, extension restrictions, file size limits, generated filenames, and protected file storage.
+
+**[R5] Django Software Foundation. — Model Constraints Reference.**
+
+https://docs.djangoproject.com/en/6.1/ref/models/constraints/
+
+Basis: Database-level uniqueness and validation constraints.
+
+**[R6] Django Software Foundation. — Database Transactions.**
+
+https://docs.djangoproject.com/en/6.0/topics/db/transactions/
+
+Basis: Transaction management for operations that must preserve database consistency.
+
+---
+
+**END OF PHASE 0 SPECIFICATION**
+
+*Document Status: Version 1.0 — Baseline established for detailed architectural design and database development.*

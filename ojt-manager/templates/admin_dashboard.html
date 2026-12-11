@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}System Admin Dashboard{% endblock %}
+{% block page_heading %}Platform Administration{% endblock %}
+
+{% block content %}
+<!-- Admin Control Banner -->
+<div class="card-saas p-4 mb-4">
+  <div class="row align-items-center g-3">
+    <div class="col-12 col-lg-8">
+      <div class="d-flex align-items-center gap-2 mb-1">
+        <span class="badge rounded-pill text-bg-dark">System Administrator</span>
+        <span class="small text-muted" id="adminGeneratedAt">Synchronizing platform status...</span>
+      </div>
+      <h2 class="h4 fw-bold mb-1">ClockInEDU Platform Governance</h2>
+      <p class="text-secondary small mb-0">
+        Monitor institutional OJT adoption, account role distribution, system configuration metadata, and security audit summaries.
+      </p>
+    </div>
+
+    <div class="col-12 col-lg-4 d-flex flex-wrap justify-content-lg-end gap-2">
+      <button type="button" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1" id="refreshAdminBtn">
+        <i class="bi bi-arrow-clockwise"></i> Refresh
+      </button>
+      <a href="/admin/" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1">
+        <i class="bi bi-sliders"></i> Open Django Admin
+      </a>
+    </div>
+  </div>
+</div>
+
+<!-- Platform KPI Summary Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Total Accounts</span>
+        <span class="kpi-icon-badge bg-primary-subtle text-primary"><i class="bi bi-people-fill"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiAdminUsers">0</div>
+      <div class="small text-muted mt-1" id="kpiAdminUsersSub">Registered OJT profiles</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Host Organizations</span>
+        <span class="kpi-icon-badge bg-info-subtle text-info"><i class="bi bi-building"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiAdminOrgs">0</div>
+      <div class="small text-muted mt-1">Partner companies & agencies</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Total Placements</span>
+        <span class="kpi-icon-badge bg-success-subtle text-success"><i class="bi bi-briefcase-fill"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiAdminPlacements">0</div>
+      <div class="small text-muted mt-1" id="kpiAdminPlacementsSub">Active & completed internships</div>
+    </div>
+  </div>
+
+  <div class="col-12 col-sm-6 col-xl-3">
+    <div class="card-saas p-3 h-100">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <span class="small fw-semibold text-secondary">Audit Log Events</span>
+        <span class="kpi-icon-badge bg-warning-subtle text-warning"><i class="bi bi-shield-check"></i></span>
+      </div>
+      <div class="kpi-value" id="kpiAdminAudits">0</div>
+      <div class="small text-muted mt-1">Recorded security & admin events</div>
+    </div>
+  </div>
+</div>
+
+<!-- Chart.js Platform Analytics -->
+<div class="card-saas p-4 mb-4">
+  <div class="mb-3">
+    <h3 class="h6 fw-bold mb-0" id="adminPrimaryChartTitle">Platform-Wide OJT Analytics</h3>
+    <p class="small text-muted mb-0">Aggregate role distribution, placement status, and system activity</p>
+  </div>
+  <div id="adminChartsGrid" class="row g-4">
+    <div class="col-12">
+      <div style="position: relative; height: 260px; width: 100%;">
+        <canvas id="adminFallbackChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- System Metadata & Audit Summary Grid -->
+<div class="row g-4">
+  <!-- Account & Role Breakdown -->
+  <div class="col-12 col-xl-6">
+    <div class="card-saas h-100">
+      <div class="p-4 border-bottom" style="border-color: var(--border-subtle) !important;">
+        <h3 class="h6 fw-bold mb-0">Role & Platform Breakdown</h3>
+        <p class="small text-muted mb-0">Summary counts across OJT user roles and placement states</p>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Metric</th>
+              <th class="text-end">Count</th>
+            </tr>
+          </thead>
+          <tbody id="adminBreakdownBody">
+            <tr><td colspan="3" class="text-center text-muted py-4">Loading platform breakdown...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- System Settings Metadata & Recent Audit Summary -->
+  <div class="col-12 col-xl-6">
+    <div class="card-saas h-100">
+      <div class="p-4 border-bottom" style="border-color: var(--border-subtle) !important;">
+        <h3 class="h6 fw-bold mb-0">Configuration Metadata & Audit Summary</h3>
+        <p class="small text-muted mb-0">Privacy-redacted system setting status and audit log overview</p>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-saas mb-0">
+          <thead>
+            <tr>
+              <th>Setting / Audit Key</th>
+              <th>Status / Metadata</th>
+            </tr>
+          </thead>
+          <tbody id="adminMetadataBody">
+            <tr><td colspan="2" class="text-center text-muted py-4">Loading metadata...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/admin_dashboard.js' %}"></script>
+{% endblock %}

@@ -48,6 +48,19 @@
 
 ---
 
+## Local demo accounts
+
+`database_seed.sql` creates the following accounts and sample attendance, milestones, and reports.
+
+| Role | Username | Password |
+| --- | --- | --- |
+| Student trainee | `test_student` | `eycrab248` |
+| Industry mentor | `test_instructor` | `eycrab248` |
+| Faculty adviser | `test_adviser` | `eycrab248` |
+| System administrator | `test_admin` | `eycrab248` |
+
+---
+
 ## Repository Structure
 
 ```text

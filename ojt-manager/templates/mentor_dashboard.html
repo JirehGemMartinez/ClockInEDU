@@ -217,67 +217,134 @@
   </div>
 </div>
 
+
 <!-- ===== Modal 2: Workplace Evaluation Form ===== -->
-<div class="modal fade" id="workplaceEvalModal" tabindex="-1" aria-labelledby="workplaceEvalModalLabel" aria-hidden="true">
+<div class="modal fade"
+     id="workplaceEvalModal"
+     tabindex="-1"
+     aria-labelledby="workplaceEvalModalLabel"
+     aria-hidden="true">
+
   <div class="modal-dialog modal-lg modal-dialog-centered">
+
     <div class="modal-content border-0 shadow">
+
       <div class="modal-header">
-        <h3 class="modal-title h5 fw-bold" id="workplaceEvalModalLabel">Workplace Performance Evaluation</h3>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+
+        <h3 class="modal-title h5 fw-bold"
+            id="workplaceEvalModalLabel">
+          Workplace Performance Evaluation
+        </h3>
+
+        <button type="button"
+                class="btn-close"
+                data-bs-dismiss="modal"
+                aria-label="Close">
+        </button>
+
       </div>
+
       <form id="workplaceEvalForm" novalidate>
+
         <input type="hidden" id="evalPlacementId">
         <input type="hidden" id="evalRecordId">
+
         <div class="modal-body">
-          <p class="small text-secondary mb-3">Evaluating Trainee: <strong id="evalTraineeName">Student</strong></p>
 
-          <div class="row g-3 mb-3">
-            <div class="col-12 col-sm-6">
-              <label for="evalAttendancePunctuality" class="form-label">Attendance & Punctuality (1–100)</label>
-              <input type="number" class="form-control" id="evalAttendancePunctuality" name="attendance_score" min="1" max="100" required>
-              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
-            </div>
-            <div class="col-12 col-sm-6">
-              <label for="evalTechnicalCompetence" class="form-label">Technical Competence (1–100)</label>
-              <input type="number" class="form-control" id="evalTechnicalCompetence" name="technical_score" min="1" max="100" required>
-              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
-            </div>
-            <div class="col-12 col-sm-6">
-              <label for="evalWorkEthic" class="form-label">Work Ethic & Professionalism (1–100)</label>
-              <input type="number" class="form-control" id="evalWorkEthic" name="professionalism_score" min="1" max="100" required>
-              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
-            </div>
-            <div class="col-12 col-sm-6">
-              <label for="evalCommunication" class="form-label">Communication & Teamwork (1–100)</label>
-              <input type="number" class="form-control" id="evalCommunication" name="communication_score" min="1" max="100" required>
-              <div class="invalid-feedback">Enter a score between 1 and 100.</div>
-            </div>
+          <div class="mb-3">
+            <p class="small text-secondary mb-1">
+              Evaluating Trainee:
+              <strong id="evalTraineeName">Student</strong>
+            </p>
+
+            <p class="small text-muted mb-0">
+              Scores and weights are based on the institution's
+              configured Industry Mentor evaluation rubric.
+            </p>
           </div>
 
+          <!-- Dynamically populated from EvaluationCriterion records -->
+          <div class="row g-3 mb-3"
+               id="evalCriteriaContainer">
+
+            <div class="col-12">
+              <div class="text-muted small">
+                Loading configured evaluation criteria...
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Overall Mentor Comments -->
           <div class="mb-0">
-            <label for="evalOverallFeedback" class="form-label">Supervisor Strengths & Recommendations</label>
-            <textarea class="form-control" id="evalOverallFeedback" name="feedback" rows="3" minlength="10" required
-                      placeholder="Summarize the trainee's workplace performance, strengths, and areas for growth..."></textarea>
-            <div class="invalid-feedback">Please provide at least 10 characters of evaluation feedback.</div>
+
+            <label for="evalOverallFeedback"
+                   class="form-label fw-semibold">
+
+              Supervisor Strengths & Recommendations
+
+            </label>
+
+            <textarea class="form-control"
+                      id="evalOverallFeedback"
+                      name="comments"
+                      rows="4"
+                      placeholder="Summarize the trainee's workplace performance, strengths, achievements, and areas for improvement...">
+            </textarea>
+
+            <div class="form-text">
+              Overall comments are required before final submission.
+              You may save a draft with incomplete scores or comments.
+            </div>
+
           </div>
+
         </div>
+
         <div class="modal-footer justify-content-between">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+
+          <button type="button"
+                  class="btn btn-outline-secondary"
+                  data-bs-dismiss="modal">
+
+            Close
+
+          </button>
+
           <div class="d-flex gap-2">
-            <button type="submit" class="btn btn-outline-primary" id="saveEvalDraftBtn" data-submit-mode="draft">
+
+            <button type="submit"
+                    class="btn btn-outline-primary"
+                    id="saveEvalDraftBtn"
+                    data-submit-mode="draft">
+
               Save Draft
+
             </button>
-            <button type="submit" class="btn btn-success" id="submitEvalFinalBtn" data-submit-mode="submit">
+
+            <button type="submit"
+                    class="btn btn-success"
+                    id="submitEvalFinalBtn"
+                    data-submit-mode="submit">
+
               Submit Final Evaluation
+
             </button>
+
           </div>
+
         </div>
+
       </form>
+
     </div>
+
   </div>
+
 </div>
+
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/mentor_dashboard.js' %}"></script>
+<script src="{% static 'js/mentor_dashboard.js' %}?v=20261211-mentor-fix-2"></script>
 {% endblock %}

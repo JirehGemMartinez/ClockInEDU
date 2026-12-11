@@ -1,689 +1,2397 @@
+
 /**
- * adviser_dashboard.js
- * Wires Faculty Adviser portal to /api/auth/ endpoints
+ * CLOCKINEDU — FACULTY ADVISER DASHBOARD
+ * Phase 7 frontend integration.
+ *
+ * BACKEND AUTHORITY:
+ * The Django dashboard service supplies:
+ * - Assigned placements
+ * - Approved-hour progress
+ * - Risk assessments
+ * - Weekly report review data
+ * - Milestone and submission history
+ * - Submitted Mentor workplace evaluations
+ * - Academic evaluation records
+ * - Grade-release evidence and blockers
+ *
+ * RESPONSE STRUCTURES:
+ * Dashboard:
+ *   response.result.summary
+ *   response.result.placements[]
+ *   response.result.review_queues
+ *
+ * Collection:
+ *   { success: true, count: number, results: [] }
+ *
+ * GLOSSARY:
+ * Placement entry:
+ *   One assigned InternshipPlacement and its associated dashboard data.
+ *
+ * Review queue:
+ *   Records selected by the backend that require Adviser action.
+ *
+ * Latest submission:
+ *   The newest attempt for a student/milestone pair. Only this attempt
+ *   can be graded.
+ *
+ * EvaluationCriterion:
+ *   An institution-configured evaluation item with an assigned weight
+ *   and maximum score.
+ *
+ * Release evidence:
+ *   Server-calculated requirements that must be satisfied before
+ *   the final academic grade can be released.
  */
 
+'use strict';
+
+
+// ============================================================
+// 1. GLOBAL STATE
+// ============================================================
+
 let adviserPlacements = [];
-let adviserWorkplaceEvals = [];
-let adviserAcademicEvals = [];
+let adviserReports = [];
+let adviserSubmissions = [];
+let adviserMilestones = [];
 let adviserCharts = [];
-let acadSubmitMode = 'draft';
+
+let latestPendingSubmissionIds = new Set();
+
+let activeAcademicPlacement = null;
+let activeAcademicEvaluation = null;
+let activeAcademicCriteria = [];
+
+let academicSubmitMode = 'draft';
+
+
+// ============================================================
+// 2. PAGE INITIALIZATION
+// ============================================================
 
 document.addEventListener('DOMContentLoaded', async () => {
-  const user = await initSessionUser('faculty_adviser');
-  if (!user) return;
+    const user = await initSessionUser('faculty_adviser');
 
-  await loadAllAdviserData();
-  bindAdviserEvents();
+    if (!user) return;
+
+    bindAdviserEvents();
+
+    await loadAllAdviserData();
 });
 
+
+// ============================================================
+// 3. COMMON API RESPONSE HELPERS
+// ============================================================
+
+/**
+ * Extract the inner Django result object.
+ *
+ * Example:
+ * { success: true, result: {...} }
+ */
+function unwrapResult(payload) {
+    if (!payload || typeof payload !== 'object') {
+        return {};
+    }
+
+    return payload.result &&
+        typeof payload.result === 'object'
+        ? payload.result
+        : payload;
+}
+
+
+/**
+ * Extract a list from Django's actual collection response:
+ *
+ * { success: true, count: 3, results: [...] }
+ *
+ * The previous implementation failed to read "results".
+ */
+function extractList(payload) {
+    const data = unwrapResult(payload);
+
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data.results)) return data.results;
+    if (Array.isArray(data.items)) return data.items;
+
+    return [];
+}
+
+
+/**
+ * A dashboard placement is nested inside entry.placement.
+ */
+function getPlacement(entry) {
+    return entry?.placement || {};
+}
+
+
+/**
+ * Get the actual database primary key of the placement.
+ */
+function getPlacementId(entry) {
+    return Number(getPlacement(entry).id) || null;
+}
+
+
+/**
+ * Read the Student's identity from the actual serialized User object.
+ */
+function getStudentName(source) {
+    const placement = source?.placement || source;
+    const student = placement?.student || source?.student || {};
+
+    if (typeof student === 'string') {
+        return student;
+    }
+
+    return (
+        student.display_name ||
+        student.full_name ||
+        student.username ||
+        `Student #${placement?.id || source?.placement_id || source?.id || 'Unknown'}`
+    );
+}
+
+
+/**
+ * Organization is serialized by the backend as a string.
+ */
+function getOrganizationName(entry) {
+    const organization = getPlacement(entry).organization;
+
+    if (typeof organization === 'string') {
+        return organization;
+    }
+
+    return organization?.name || 'Host Organization';
+}
+
+
+/**
+ * Convenient element lookup.
+ */
+function el(id) {
+    return document.getElementById(id);
+}
+
+
+// ============================================================
+// 4. LOAD ADVISER DASHBOARD DATA
+// ============================================================
+
+/**
+ * Load the dashboard and complete report/submission collections.
+ *
+ * The dashboard endpoint is the authoritative source for placements,
+ * risk assessments, evaluation information, and review queues.
+ *
+ * The individual collection endpoints provide the complete report
+ * and submission history for the corresponding tables.
+ */
 async function loadAllAdviserData() {
-  try {
-    const [
-      dashRes,
-      chartsRes,
-      placementsRes,
-      reportsRes,
-      milestonesRes,
-      submissionsRes,
-      workplaceEvalsRes,
-      academicEvalsRes,
-    ] = await Promise.allSettled([
-      apiFetch('/api/auth/dashboard/adviser/'),
-      apiFetch('/api/auth/dashboard/charts/'),
-      apiFetch('/api/auth/placements/'),
-      apiFetch('/api/auth/weekly-reports/'),
-      apiFetch('/api/auth/milestones/'),
-      apiFetch('/api/auth/milestone-submissions/'),
-      apiFetch('/api/auth/workplace-evaluations/'),
-      apiFetch('/api/auth/academic-evaluations/'),
+
+    const requests = await Promise.allSettled([
+        apiFetch('/api/auth/dashboard/adviser/'),
+        apiFetch('/api/auth/dashboard/charts/'),
+        apiFetch('/api/auth/weekly-reports/'),
+        apiFetch('/api/auth/milestone-submissions/')
     ]);
 
-    const dash = dashRes.status === 'fulfilled' ? (dashRes.value.result || dashRes.value) : {};
-    adviserPlacements = extractList(placementsRes, dash.placements || dash.advised_placements);
-    const reportsList = extractList(reportsRes, dash.weekly_reports || dash.pending_weekly_reports);
-    const milestonesList = extractList(milestonesRes, dash.milestones);
-    const submissionsList = extractList(submissionsRes, dash.milestone_submissions || dash.pending_submissions);
-    adviserWorkplaceEvals = extractList(workplaceEvalsRes, dash.workplace_evaluations);
-    adviserAcademicEvals = extractList(academicEvalsRes, dash.academic_evaluations);
+    const [
+        dashboardRequest,
+        chartsRequest,
+        reportsRequest,
+        submissionsRequest
+    ] = requests;
 
-    updateAdviserKPIs(adviserPlacements, reportsList, submissionsList);
+    if (dashboardRequest.status !== 'fulfilled') {
+        showToast(
+            dashboardRequest.reason?.message ||
+            'Unable to load the Adviser dashboard.',
+            'danger'
+        );
+
+        return false;
+    }
+
+    const dashboard = unwrapResult(
+        dashboardRequest.value
+    );
+
+    // Actual dashboard property:
+    // result.placements[]
+    adviserPlacements = Array.isArray(dashboard.placements)
+        ? dashboard.placements
+        : [];
+
+    // Backend-selected queues.
+    const reportQueue =
+        dashboard.review_queues?.weekly_reports?.items || [];
+
+    const gradingQueue =
+        dashboard.review_queues?.milestone_submissions?.items || [];
+
+    // Read all weekly reports.
+    adviserReports = reportsRequest.status === 'fulfilled'
+        ? extractList(reportsRequest.value)
+        : reportQueue;
+
+    // Read all milestone submission attempts.
+    adviserSubmissions = submissionsRequest.status === 'fulfilled'
+        ? extractList(submissionsRequest.value)
+        : gradingQueue;
+
+    // Only the latest pending attempts may be graded.
+    // This restriction is enforced by the Django service as well.
+    latestPendingSubmissionIds = new Set(
+        gradingQueue
+            .map(item => Number(item.id))
+            .filter(Number.isFinite)
+    );
+
+    // Milestone details and submission histories are already
+    // included in the Adviser dashboard's placement entries.
+    adviserMilestones = adviserPlacements.flatMap(entry => {
+
+        const milestones = Array.isArray(entry.milestones)
+            ? entry.milestones
+            : [];
+
+        return milestones.map(milestone => ({
+            ...milestone,
+
+            placement_id:
+                milestone.placement_id ?? getPlacementId(entry),
+
+            student:
+                milestone.student || getPlacement(entry).student,
+
+            organization:
+                getOrganizationName(entry)
+        }));
+    });
+
+    // Render all sections.
+    updateAdviserKPIs(dashboard);
+
     populatePlacementDropdown(adviserPlacements);
+
     renderAdviseesTable();
-    renderAdviserReportsTable(reportsList);
-    renderAdviserSubmissionsTable(submissionsList);
-    renderAdviserMilestonesTable(milestonesList);
 
-    if (chartsRes.status === 'fulfilled') {
-      renderAdviserCharts(chartsRes.value.result || chartsRes.value);
+    renderAdviserReportsTable(adviserReports);
+
+    renderAdviserSubmissionsTable(adviserSubmissions);
+
+    renderAdviserMilestonesTable(adviserMilestones);
+
+    // Render chart data.
+    if (chartsRequest.status === 'fulfilled') {
+        renderAdviserCharts(
+            unwrapResult(chartsRequest.value)
+        );
+    } else {
+        console.warn(
+            'Adviser chart request failed:',
+            chartsRequest.reason
+        );
     }
-  } catch (err) {
-    showToast(err.message || 'Failed to load adviser dashboard.', 'danger');
-  }
+
+    return true;
 }
 
-function extractList(settledResult, fallback) {
-  if (settledResult && settledResult.status === 'fulfilled') {
-    const val = settledResult.value;
-    if (Array.isArray(val)) return val;
-    if (val && Array.isArray(val.result)) return val.result;
-    if (val && val.result && Array.isArray(val.result.items)) return val.result.items;
-  }
-  return Array.isArray(fallback) ? fallback : [];
+
+// ============================================================
+// 5. ADVISER KPI SUMMARY
+// ============================================================
+
+/**
+ * Use the actual aggregate fields from build_faculty_adviser_dashboard().
+ *
+ * No client-side approximations of the backend summary are needed.
+ */
+function updateAdviserKPIs(dashboard) {
+
+    const summary = dashboard.summary || {};
+
+    const risk = summary.risk_classifications || {};
+
+    const weekly = summary.weekly_reports || {};
+
+    const milestones = summary.milestones || {};
+
+    const totalAdvisees = Number(
+        summary.advised_placements || 0
+    );
+
+    const atRisk = (
+        Number(risk.at_risk || 0) +
+        Number(risk.critical || 0)
+    );
+
+    const pendingReports = Number(
+        weekly.pending_review || 0
+    );
+
+    const pendingSubmissions = Number(
+        milestones.latest_pending_grading || 0
+    );
+
+    el('kpiTotalAdvisees').textContent =
+        totalAdvisees;
+
+    el('kpiAtRiskCount').textContent =
+        atRisk;
+
+    el('kpiPendingReports').textContent =
+        pendingReports;
+
+    el('kpiPendingSubmissions').textContent =
+        pendingSubmissions;
+
+    el('advReportsBadge').textContent =
+        pendingReports;
+
+    el('advSubmissionsBadge').textContent =
+        pendingSubmissions;
 }
 
-// ---------- KPI Summary Cards ----------
-function updateAdviserKPIs(placements, reports, submissions) {
-  const atRiskCount = placements.filter(pl => {
-    const r = String(pl.risk_status || (pl.risk && pl.risk.status) || '').toLowerCase();
-    return r.includes('risk') || r.includes('behind');
-  }).length;
 
-  const pendingReports = reports.filter(r => isPendingStatus(r.status || r.review_status)).length;
-  const pendingSubs = submissions.filter(s => isPendingStatus(s.status || s.grading_status)).length;
+// ============================================================
+// 6. MILESTONE PLACEMENT DROPDOWN
+// ============================================================
 
-  document.getElementById('kpiTotalAdvisees').textContent = placements.length;
-  document.getElementById('kpiAtRiskCount').textContent = atRiskCount;
-  document.getElementById('kpiPendingReports').textContent = pendingReports;
-  document.getElementById('kpiPendingSubmissions').textContent = pendingSubs;
+/**
+ * Populate the milestone creation dropdown from nested placement objects.
+ *
+ * Correct ID:
+ * entry.placement.id
+ *
+ * Previous frontend incorrectly used:
+ * entry.id
+ */
+function populatePlacementDropdown(entries) {
 
-  document.getElementById('advReportsBadge').textContent = pendingReports;
-  document.getElementById('advSubmissionsBadge').textContent = pendingSubs;
+    const select = el('milestonePlacementSelect');
+
+    select.innerHTML = '';
+
+    const placeholder = document.createElement('option');
+
+    placeholder.value = '';
+    placeholder.textContent = 'Select student placement...';
+
+    select.appendChild(placeholder);
+
+    entries.forEach(entry => {
+
+        const placementId = getPlacementId(entry);
+
+        if (!placementId) return;
+
+        const option = document.createElement('option');
+
+        option.value = String(placementId);
+
+        option.textContent =
+            `${getStudentName(entry)} (${getOrganizationName(entry)})`;
+
+        select.appendChild(option);
+    });
 }
 
-function populatePlacementDropdown(placements) {
-  const select = document.getElementById('milestonePlacementSelect');
-  select.innerHTML = '<option value="">Select student placement...</option>';
-  placements.forEach(pl => {
-    const opt = document.createElement('option');
-    opt.value = pl.id;
-    const name = pl.student_name || (pl.student && pl.student.full_name) || `Placement #${pl.id}`;
-    const org = pl.organization_name || pl.company_name || '';
-    opt.textContent = org ? `${name} (${org})` : name;
-    select.appendChild(opt);
-  });
-}
 
-// ---------- AJAX Risk Monitor & Grade Release Table ----------
+// ============================================================
+// 7. ADVISEE RISK MONITOR
+// ============================================================
+
+/**
+ * Render advised placements using the actual backend structure:
+ *
+ * entry.placement
+ * entry.progress
+ * entry.risk_assessment
+ * entry.submitted_workplace_evaluations
+ * entry.academic_evaluation
+ * entry.academic_evidence
+ */
 function renderAdviseesTable() {
-  const tbody = document.getElementById('adviserPlacementsBody');
-  const query = document.getElementById('adviserSearchInput').value.trim().toLowerCase();
-  const riskFilter = document.getElementById('adviserRiskFilter').value;
-  tbody.innerHTML = '';
 
-  const filtered = adviserPlacements.filter(pl => {
-    const studentName = String(pl.student_name || (pl.student && pl.student.full_name) || '').toLowerCase();
-    const orgName = String(pl.organization_name || pl.company_name || '').toLowerCase();
-    const riskRaw = String(pl.risk_status || (pl.risk && pl.risk.status) || 'on_track').toLowerCase().replace(/\s+/g, '_');
+    const tbody = el('adviserPlacementsBody');
 
-    const matchesSearch = !query || studentName.includes(query) || orgName.includes(query);
-    const matchesRisk = riskFilter === 'all' || riskRaw.includes(riskFilter);
-    return matchesSearch && matchesRisk;
-  });
+    const query = el('adviserSearchInput')
+        .value.trim().toLowerCase();
 
-  if (filtered.length === 0) {
-    appendEmptyRow(tbody, 7, 'No matching advisee placements found.');
-    return;
-  }
+    const riskFilter = el('adviserRiskFilter').value;
 
-  filtered.forEach(pl => {
-    const tr = document.createElement('tr');
-    const studentName = pl.student_name || (pl.student && pl.student.full_name) || `Student #${pl.id}`;
-    const orgName = pl.organization_name || pl.company_name || 'Host Organization';
-    const approved = Number(pl.approved_hours ?? pl.rendered_hours ?? 0);
-    const required = Number(pl.required_hours ?? 0);
-    const pct = required > 0 ? Math.min(100, Math.round((approved / required) * 100)) : 0;
+    tbody.innerHTML = '';
 
-    const mentorEval = adviserWorkplaceEvals.find(e => (e.placement_id || (e.placement && e.placement.id)) === pl.id);
-    const acadEval = adviserAcademicEvals.find(e => (e.placement_id || (e.placement && e.placement.id)) === pl.id);
+    const filtered = adviserPlacements.filter(entry => {
 
-    // Col 1: Student
-    const tdStudent = document.createElement('td');
-    tdStudent.className = 'fw-semibold';
-    tdStudent.textContent = studentName;
+        const student = getStudentName(entry).toLowerCase();
 
-    // Col 2: Org
-    const tdOrg = document.createElement('td');
-    tdOrg.className = 'small text-secondary';
-    tdOrg.textContent = orgName;
+        const organization =
+            getOrganizationName(entry).toLowerCase();
 
-    // Col 3: Progress
-    const tdProgress = document.createElement('td');
-    tdProgress.style.minWidth = '165px';
-    const label = document.createElement('div');
-    label.className = 'small text-secondary mb-1';
-    label.textContent = `${approved.toFixed(1)} / ${required} hrs (${pct}%)`;
-    const barWrap = document.createElement('div');
-    barWrap.className = 'progress';
-    barWrap.style.height = '7px';
-    const bar = document.createElement('div');
-    bar.className = 'progress-bar bg-primary';
-    bar.style.width = `${pct}%`;
-    barWrap.appendChild(bar);
-    tdProgress.append(label, barWrap);
+        const risk = entry.risk_assessment || {};
 
-    // Col 4: Risk
-    const tdRisk = document.createElement('td');
-    tdRisk.appendChild(createStatusBadge(pl.risk_status || (pl.risk && pl.risk.status) || 'On Track'));
+        const classification = String(
+            risk.classification || 'unavailable'
+        ).toLowerCase();
 
-    // Col 5: Mentor Eval
-    const tdMentorEval = document.createElement('td');
-    tdMentorEval.appendChild(createStatusBadge(mentorEval ? (mentorEval.status || 'Submitted') : 'Pending Mentor'));
+        const matchesSearch =
+            !query ||
+            student.includes(query) ||
+            organization.includes(query);
 
-    // Col 6: Academic Grade
-    const tdAcad = document.createElement('td');
-    if (acadEval && String(acadEval.status || '').toLowerCase() === 'released') {
-      tdAcad.appendChild(createStatusBadge(`Released: ${acadEval.final_grade ?? 'Graded'}`));
-    } else {
-      tdAcad.appendChild(createStatusBadge(acadEval ? 'Draft Saved' : 'Not Graded'));
+        const matchesRisk =
+            riskFilter === 'all' ||
+            classification === riskFilter;
+
+        return matchesSearch && matchesRisk;
+    });
+
+    if (!filtered.length) {
+        appendEmptyRow(
+            tbody,
+            7,
+            'No matching advised placements found.'
+        );
+
+        return;
     }
 
-    // Col 7: Action
-    const tdAction = document.createElement('td');
-    tdAction.className = 'text-end';
-    const isReleased = acadEval && String(acadEval.status || '').toLowerCase() === 'released';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = isReleased ? 'btn btn-sm btn-outline-secondary' : 'btn btn-sm btn-primary';
-    btn.textContent = isReleased ? 'View Grade' : 'Evaluate / Release';
-    btn.addEventListener('click', () => openAcademicEvalModal(pl, acadEval, isReleased));
-    tdAction.appendChild(btn);
+    filtered.forEach(entry => {
 
-    tr.append(tdStudent, tdOrg, tdProgress, tdRisk, tdMentorEval, tdAcad, tdAction);
-    tbody.appendChild(tr);
-  });
-}
+        const placement = getPlacement(entry);
 
-// ---------- Weekly Reports Table ----------
-function renderAdviserReportsTable(reports) {
-  const tbody = document.getElementById('adviserReportsBody');
-  tbody.innerHTML = '';
+        const placementId = getPlacementId(entry);
 
-  if (reports.length === 0) {
-    appendEmptyRow(tbody, 5, 'No weekly PDF reports submitted by advisees yet.');
-    return;
-  }
+        const progress = entry.progress || {};
 
-  reports.forEach(rep => {
-    const tr = document.createElement('tr');
-    const studentName = rep.student_name || (rep.student && rep.student.full_name) || `Student #${rep.id}`;
-    const weekLabel = rep.week_number ? `Week ${rep.week_number}` : `Report #${rep.id}`;
-    const statusText = rep.review_status || rep.status || 'Submitted';
+        const risk = entry.risk_assessment || {};
 
-    const tdStudent = document.createElement('td');
-    tdStudent.className = 'fw-semibold';
-    tdStudent.textContent = studentName;
+        const workplaceEvaluations = Array.isArray(
+            entry.submitted_workplace_evaluations
+        )
+            ? entry.submitted_workplace_evaluations
+            : [];
 
-    const tdWeek = document.createElement('td');
-    tdWeek.textContent = weekLabel;
+        const academicEvaluation =
+            entry.academic_evaluation || null;
 
-    const tdSummary = document.createElement('td');
-    tdSummary.className = 'small text-secondary';
-    tdSummary.style.maxWidth = '320px';
-    tdSummary.textContent = rep.summary || 'Weekly accomplishment PDF';
+        const studentName = getStudentName(entry);
 
-    const tdStatus = document.createElement('td');
-    tdStatus.appendChild(createStatusBadge(statusText));
+        const organization = getOrganizationName(entry);
 
-    const tdActions = document.createElement('td');
-    tdActions.className = 'text-end d-flex justify-content-end gap-2';
+        const approved = Number(
+            progress.approved_hours || 0
+        );
 
-    const dlLink = document.createElement('a');
-    dlLink.href = `/api/auth/weekly-reports/${rep.id}/download/`;
-    dlLink.className = 'btn btn-sm btn-outline-secondary';
-    dlLink.innerHTML = '<i class="bi bi-download"></i> PDF';
-    tdActions.appendChild(dlLink);
+        const required = Number(
+            progress.required_hours ??
+            placement.required_hours ??
+            0
+        );
 
-    if (isPendingStatus(statusText)) {
-      const revBtn = document.createElement('button');
-      revBtn.type = 'button';
-      revBtn.className = 'btn btn-sm btn-primary';
-      revBtn.textContent = 'Review';
-      revBtn.addEventListener('click', () => {
-        document.getElementById('reviewReportId').value = rep.id;
-        document.getElementById('reviewReportTitle').textContent = `${studentName} — ${weekLabel}`;
-        document.getElementById('reviewReportSummary').textContent = rep.summary || 'No text summary provided.';
-        document.getElementById('reportReviewDecision').value = 'approved';
-        document.getElementById('reportReviewRemarks').value = '';
-        new bootstrap.Modal(document.getElementById('weeklyReportReviewModal')).show();
-      });
-      tdActions.appendChild(revBtn);
-    }
+        const percentage = Math.max(
+            0,
+            Math.min(
+                100,
+                Number(progress.completion_percentage || 0)
+            )
+        );
 
-    tr.append(tdStudent, tdWeek, tdSummary, tdStatus, tdActions);
-    tbody.appendChild(tr);
-  });
-}
+        const row = document.createElement('tr');
 
-// ---------- Milestone Submissions Table ----------
-function renderAdviserSubmissionsTable(submissions) {
-  const tbody = document.getElementById('adviserSubmissionsBody');
-  tbody.innerHTML = '';
+        // Student
+        const studentCell = document.createElement('td');
 
-  if (submissions.length === 0) {
-    appendEmptyRow(tbody, 5, 'No milestone submissions to grade yet.');
-    return;
-  }
+        studentCell.className = 'fw-semibold';
+        studentCell.textContent = studentName;
 
-  submissions.forEach(sub => {
-    const tr = document.createElement('tr');
-    const studentName = sub.student_name || (sub.student && sub.student.full_name) || `Student #${sub.id}`;
-    const milestoneTitle = sub.milestone_title || (sub.milestone && sub.milestone.title) || `Milestone #${sub.milestone_id || sub.id}`;
-    const statusText = sub.status || sub.grading_status || 'Submitted';
+        // Organization
+        const organizationCell = document.createElement('td');
 
-    const tdStudent = document.createElement('td');
-    tdStudent.className = 'fw-semibold';
-    tdStudent.textContent = studentName;
+        organizationCell.className = 'small text-secondary';
+        organizationCell.textContent = organization;
 
-    const tdMs = document.createElement('td');
-    tdMs.textContent = milestoneTitle;
+        // Progress
+        const progressCell = document.createElement('td');
 
-    const tdAttempt = document.createElement('td');
-    tdAttempt.className = 'small text-secondary';
-    tdAttempt.textContent = `Attempt #${sub.attempt_number || 1}`;
+        progressCell.style.minWidth = '165px';
 
-    const tdStatus = document.createElement('td');
-    const scoreText = sub.score != null ? ` (${sub.score}/${sub.maximum_score || 100})` : '';
-    tdStatus.appendChild(createStatusBadge(statusText + scoreText));
+        const label = document.createElement('div');
 
-    const tdActions = document.createElement('td');
-    tdActions.className = 'text-end d-flex justify-content-end gap-2';
+        label.className = 'small text-secondary mb-1';
 
-    const dlLink = document.createElement('a');
-    dlLink.href = `/api/auth/milestone-submissions/${sub.id}/download/`;
-    dlLink.className = 'btn btn-sm btn-outline-secondary';
-    dlLink.innerHTML = '<i class="bi bi-download"></i> File';
-    tdActions.appendChild(dlLink);
+        label.textContent =
+            `${approved.toFixed(1)} / ${required.toFixed(1)} hrs ` +
+            `(${percentage.toFixed(1)}%)`;
 
-    if (isPendingStatus(statusText)) {
-      const gradeBtn = document.createElement('button');
-      gradeBtn.type = 'button';
-      gradeBtn.className = 'btn btn-sm btn-primary';
-      gradeBtn.textContent = 'Grade';
-      gradeBtn.addEventListener('click', () => {
-        document.getElementById('gradeSubmissionId').value = sub.id;
-        document.getElementById('gradeSubmissionTitle').textContent = `${studentName} — ${milestoneTitle}`;
-        document.getElementById('gradeScoreInput').max = sub.maximum_score || 100;
-        document.getElementById('gradeScoreInput').value = sub.score ?? '';
-        document.getElementById('gradeFeedbackInput').value = '';
-        new bootstrap.Modal(document.getElementById('milestoneGradeModal')).show();
-      });
-      tdActions.appendChild(gradeBtn);
-    }
+        const barWrap = document.createElement('div');
 
-    tr.append(tdStudent, tdMs, tdAttempt, tdStatus, tdActions);
-    tbody.appendChild(tr);
-  });
-}
+        barWrap.className = 'progress';
+        barWrap.style.height = '7px';
 
-// ---------- Active Milestones Table ----------
-function renderAdviserMilestonesTable(milestones) {
-  const tbody = document.getElementById('adviserMilestonesBody');
-  tbody.innerHTML = '';
+        const bar = document.createElement('div');
 
-  if (milestones.length === 0) {
-    appendEmptyRow(tbody, 5, 'No milestones created yet. Click "+ New Milestone" to assign one.');
-    return;
-  }
+        bar.className = 'progress-bar bg-primary';
+        bar.style.width = `${percentage}%`;
 
-  milestones.forEach(ms => {
-    const tr = document.createElement('tr');
-    const statusText = ms.status || 'Open';
+        barWrap.appendChild(bar);
 
-    const tdTitle = document.createElement('td');
-    tdTitle.className = 'fw-semibold';
-    tdTitle.textContent = ms.title || `Milestone #${ms.id}`;
+        progressCell.append(label, barWrap);
 
-    const tdScope = document.createElement('td');
-    tdScope.className = 'small text-secondary';
-    tdScope.textContent = ms.student_name || (ms.placement_id ? `Placement #${ms.placement_id}` : 'Assigned Placement');
+        // Risk
+        const riskCell = document.createElement('td');
 
-    const tdDue = document.createElement('td');
-    tdDue.className = 'small';
-    tdDue.textContent = ms.due_date || '--';
+        riskCell.appendChild(
+            createStatusBadge(
+                risk.label ||
+                risk.classification ||
+                'Unavailable'
+            )
+        );
 
-    const tdStatus = document.createElement('td');
-    tdStatus.appendChild(createStatusBadge(statusText));
+        if (risk.reason) {
+            const reason = document.createElement('div');
 
-    const tdAction = document.createElement('td');
-    tdAction.className = 'text-end';
-    if (String(statusText).toLowerCase() === 'open' || String(statusText).toLowerCase() === 'active') {
-      const cancelBtn = document.createElement('button');
-      cancelBtn.type = 'button';
-      cancelBtn.className = 'btn btn-sm btn-outline-danger';
-      cancelBtn.textContent = 'Cancel';
-      cancelBtn.addEventListener('click', async () => {
-        cancelBtn.disabled = true;
-        try {
-          await apiFetch(`/api/auth/milestones/${ms.id}/cancel/`, { method: 'POST', body: {} });
-          showToast('Milestone cancelled.', 'info');
-          await loadAllAdviserData();
-        } catch (err) {
-          showToast(err.message, 'danger');
-          cancelBtn.disabled = false;
+            reason.className = 'small text-muted mt-1';
+            reason.textContent = risk.reason;
+
+            riskCell.appendChild(reason);
         }
-      });
-      tdAction.appendChild(cancelBtn);
-    } else {
-      const span = document.createElement('span');
-      span.className = 'small text-muted';
-      span.textContent = '--';
-      tdAction.appendChild(span);
-    }
 
-    tr.append(tdTitle, tdScope, tdDue, tdStatus, tdAction);
-    tbody.appendChild(tr);
-  });
+        // Mentor workplace evaluation
+        const mentorCell = document.createElement('td');
+
+        if (workplaceEvaluations.length) {
+
+            const latest = workplaceEvaluations[0];
+
+            const score = latest.workplace_score_percent;
+
+            mentorCell.appendChild(
+                createStatusBadge(
+                    score != null
+                        ? `Submitted · ${score}%`
+                        : 'Submitted'
+                )
+            );
+
+            const viewButton = document.createElement('button');
+
+            viewButton.type = 'button';
+            viewButton.className = 'btn btn-sm btn-link px-0 d-block';
+            viewButton.textContent = 'View details';
+
+            viewButton.addEventListener('click', () => {
+                openMentorEvaluationModal(
+                    studentName,
+                    workplaceEvaluations
+                );
+            });
+
+            mentorCell.appendChild(viewButton);
+
+        } else {
+
+            mentorCell.appendChild(
+                createStatusBadge('Pending Mentor')
+            );
+        }
+
+        // Academic grade
+        const academicCell = document.createElement('td');
+
+        const released = Boolean(
+            academicEvaluation &&
+            academicEvaluation.status === 'finalized' &&
+            academicEvaluation.release_recorded
+        );
+
+        if (released) {
+
+            academicCell.appendChild(
+                createStatusBadge(
+                    `Released: ${academicEvaluation.final_grade_percent ?? 'Finalized'}`
+                )
+            );
+
+        } else if (academicEvaluation?.status === 'draft') {
+
+            academicCell.appendChild(
+                createStatusBadge('Draft Saved')
+            );
+
+        } else if (academicEvaluation?.status === 'finalized') {
+
+            academicCell.appendChild(
+                createStatusBadge('Finalized · Verify Release')
+            );
+
+        } else {
+
+            academicCell.appendChild(
+                createStatusBadge('Not Started')
+            );
+        }
+
+        // Academic evaluation action
+        const actionCell = document.createElement('td');
+
+        actionCell.className = 'text-end';
+
+        const actionButton = document.createElement('button');
+
+        actionButton.type = 'button';
+
+        actionButton.className = released
+            ? 'btn btn-sm btn-outline-secondary'
+            : 'btn btn-sm btn-primary';
+
+        actionButton.textContent = released
+            ? 'View Grade'
+            : 'Evaluate / Release';
+
+        actionButton.addEventListener('click', () => {
+            openAcademicEvaluation(entry);
+        });
+
+        actionCell.appendChild(actionButton);
+
+        row.append(
+            studentCell,
+            organizationCell,
+            progressCell,
+            riskCell,
+            mentorCell,
+            academicCell,
+            actionCell
+        );
+
+        tbody.appendChild(row);
+    });
 }
 
-// ---------- Chart.js Integration ----------
+
+// ============================================================
+// 8. WEEKLY REPORT REVIEW TABLE
+// ============================================================
+
+/**
+ * The real WeeklyReport serializer provides:
+ * id, placement_id, student, week_start, week_end, status,
+ * reviewer_remarks, download_endpoint, review_endpoint.
+ *
+ * It does not provide week_number or summary.
+ */
+function renderAdviserReportsTable(reports) {
+
+    const tbody = el('adviserReportsBody');
+
+    tbody.innerHTML = '';
+
+    if (!reports.length) {
+        appendEmptyRow(
+            tbody,
+            5,
+            'No weekly PDF reports submitted by advised students yet.'
+        );
+
+        return;
+    }
+
+    const placementMap = new Map(
+        adviserPlacements.map(entry => [
+            getPlacementId(entry),
+            entry
+        ])
+    );
+
+    reports.forEach(report => {
+
+        const entry = placementMap.get(
+            Number(report.placement_id)
+        );
+
+        const studentName = entry
+            ? getStudentName(entry)
+            : (
+                typeof report.student === 'string'
+                    ? report.student
+                    : getStudentName(report)
+            );
+
+        const weekLabel =
+            `${formatAdviserDate(report.week_start)} – ` +
+            `${formatAdviserDate(report.week_end)}`;
+
+        const status = report.status || 'pending';
+
+        const row = document.createElement('tr');
+
+        const studentCell = document.createElement('td');
+
+        studentCell.className = 'fw-semibold';
+        studentCell.textContent = studentName;
+
+        const weekCell = document.createElement('td');
+
+        weekCell.textContent = weekLabel;
+
+        const summaryCell = document.createElement('td');
+
+        summaryCell.className = 'small text-secondary';
+        summaryCell.style.maxWidth = '320px';
+
+        summaryCell.textContent =
+            report.reviewer_remarks ||
+            'Weekly accomplishment PDF';
+
+        const statusCell = document.createElement('td');
+
+        statusCell.appendChild(
+            createStatusBadge(status)
+        );
+
+        const actionCell = document.createElement('td');
+
+        actionCell.className =
+            'text-end d-flex justify-content-end gap-2';
+
+        const download = document.createElement('a');
+
+        download.href =
+            report.download_endpoint ||
+            `/api/auth/weekly-reports/${report.id}/download/`;
+
+        download.className =
+            'btn btn-sm btn-outline-secondary';
+
+        download.textContent = 'PDF';
+
+        actionCell.appendChild(download);
+
+        if (status === 'pending') {
+
+            const reviewButton = document.createElement('button');
+
+            reviewButton.type = 'button';
+            reviewButton.className = 'btn btn-sm btn-primary';
+            reviewButton.textContent = 'Review';
+
+            reviewButton.addEventListener('click', () => {
+
+                el('reviewReportId').value = report.id;
+
+                el('reviewReportTitle').textContent =
+                    `${studentName} — ${weekLabel}`;
+
+                el('reviewReportSummary').textContent =
+                    'Review the uploaded private PDF before making a decision.';
+
+                el('reportReviewDecision').value = 'approved';
+
+                el('reportReviewRemarks').value = '';
+
+                el('reportReviewRemarks').setCustomValidity('');
+
+                bootstrap.Modal.getOrCreateInstance(
+                    el('weeklyReportReviewModal')
+                ).show();
+            });
+
+            actionCell.appendChild(reviewButton);
+        }
+
+        row.append(
+            studentCell,
+            weekCell,
+            summaryCell,
+            statusCell,
+            actionCell
+        );
+
+        tbody.appendChild(row);
+    });
+}
+
+
+// ============================================================
+// 9. MILESTONE SUBMISSION GRADING TABLE
+// ============================================================
+
+/**
+ * Shows all available submission attempts.
+ *
+ * Only submission IDs included in the backend's latest pending
+ * grading queue receive a Grade button.
+ */
+function renderAdviserSubmissionsTable(submissions) {
+
+    const tbody = el('adviserSubmissionsBody');
+
+    tbody.innerHTML = '';
+
+    if (!submissions.length) {
+        appendEmptyRow(
+            tbody,
+            5,
+            'No milestone submissions have been received yet.'
+        );
+
+        return;
+    }
+
+    submissions.forEach(submission => {
+
+        const studentName =
+            typeof submission.student === 'string'
+                ? submission.student
+                : (
+                    submission.student?.display_name ||
+                    submission.student?.username ||
+                    `Student #${submission.id}`
+                );
+
+        const milestoneTitle =
+            submission.milestone_title ||
+            submission.milestone?.title ||
+            `Milestone #${submission.milestone_id}`;
+
+        const status = submission.status || 'pending';
+
+        const scoreText = submission.score != null
+            ? ` (${submission.score}/${submission.maximum_score ?? '--'})`
+            : '';
+
+        const row = document.createElement('tr');
+
+        const studentCell = document.createElement('td');
+
+        studentCell.className = 'fw-semibold';
+        studentCell.textContent = studentName;
+
+        const milestoneCell = document.createElement('td');
+
+        milestoneCell.textContent = milestoneTitle;
+
+        const attemptCell = document.createElement('td');
+
+        attemptCell.className = 'small text-secondary';
+        attemptCell.textContent =
+            `Attempt #${submission.attempt_number || 1}`;
+
+        const statusCell = document.createElement('td');
+
+        statusCell.appendChild(
+            createStatusBadge(`${status}${scoreText}`)
+        );
+
+        if (submission.feedback) {
+            const feedback = document.createElement('div');
+
+            feedback.className = 'small text-muted mt-1';
+            feedback.textContent = submission.feedback;
+
+            statusCell.appendChild(feedback);
+        }
+
+        const actionCell = document.createElement('td');
+
+        actionCell.className =
+            'text-end d-flex justify-content-end gap-2';
+
+        if (submission.download_endpoint || submission.has_document) {
+
+            const download = document.createElement('a');
+
+            download.href =
+                submission.download_endpoint ||
+                `/api/auth/milestone-submissions/${submission.id}/download/`;
+
+            download.className =
+                'btn btn-sm btn-outline-secondary';
+
+            download.textContent = 'File';
+
+            actionCell.appendChild(download);
+        }
+
+        if (
+            status === 'pending' &&
+            latestPendingSubmissionIds.has(Number(submission.id))
+        ) {
+
+            const gradeButton = document.createElement('button');
+
+            gradeButton.type = 'button';
+            gradeButton.className = 'btn btn-sm btn-primary';
+            gradeButton.textContent = 'Grade';
+
+            gradeButton.addEventListener('click', () => {
+                openMilestoneGradeModal(
+                    submission,
+                    studentName,
+                    milestoneTitle
+                );
+            });
+
+            actionCell.appendChild(gradeButton);
+        }
+
+        if (!actionCell.childElementCount) {
+            const none = document.createElement('span');
+
+            none.className = 'small text-muted';
+            none.textContent = '--';
+
+            actionCell.appendChild(none);
+        }
+
+        row.append(
+            studentCell,
+            milestoneCell,
+            attemptCell,
+            statusCell,
+            actionCell
+        );
+
+        tbody.appendChild(row);
+    });
+}
+
+
+// ============================================================
+// 10. MILESTONE MANAGEMENT TABLE
+// ============================================================
+
+/**
+ * The dashboard service supplies milestones with:
+ * id, placement_id, student, title, description, due_date,
+ * status, submission_attempt_count, latest_submission,
+ * submission_history.
+ */
+function renderAdviserMilestonesTable(milestones) {
+
+    const tbody = el('adviserMilestonesBody');
+
+    tbody.innerHTML = '';
+
+    if (!milestones.length) {
+        appendEmptyRow(
+            tbody,
+            5,
+            'No milestones created yet. Use “New Milestone” to assign one.'
+        );
+
+        return;
+    }
+
+    milestones.forEach(milestone => {
+
+        const latest = milestone.latest_submission || null;
+
+        const student = typeof milestone.student === 'string'
+            ? milestone.student
+            : (
+                milestone.student?.display_name ||
+                milestone.student?.username ||
+                'Assigned Student'
+            );
+
+        const row = document.createElement('tr');
+
+        const titleCell = document.createElement('td');
+
+        titleCell.className = 'fw-semibold';
+        titleCell.textContent =
+            milestone.title || `Milestone #${milestone.id}`;
+
+        const scopeCell = document.createElement('td');
+
+        scopeCell.className = 'small text-secondary';
+        scopeCell.textContent =
+            `${student} · ${milestone.organization || `Placement #${milestone.placement_id}`}`;
+
+        const dueCell = document.createElement('td');
+
+        dueCell.className = 'small';
+        dueCell.textContent = formatAdviserDate(milestone.due_date);
+
+        const statusCell = document.createElement('td');
+
+        statusCell.appendChild(
+            createStatusBadge(milestone.status || 'open')
+        );
+
+        if (latest) {
+            const latestInfo = document.createElement('div');
+
+            latestInfo.className = 'small text-muted mt-1';
+
+            latestInfo.textContent =
+                `Latest attempt ${latest.attempt_number}: ${latest.status}`;
+
+            statusCell.appendChild(latestInfo);
+        }
+
+        const actionCell = document.createElement('td');
+
+        actionCell.className = 'text-end';
+
+        if (milestone.status === 'open') {
+
+            const cancelButton = document.createElement('button');
+
+            cancelButton.type = 'button';
+            cancelButton.className = 'btn btn-sm btn-outline-danger';
+            cancelButton.textContent = 'Cancel';
+
+            cancelButton.addEventListener('click', async () => {
+
+                if (!window.confirm(`Cancel milestone "${milestone.title}"?`)) {
+                    return;
+                }
+
+                cancelButton.disabled = true;
+
+                try {
+                    await apiFetch(
+                        `/api/auth/milestones/${milestone.id}/cancel/`,
+                        {
+                            method: 'POST',
+                            body: {}
+                        }
+                    );
+
+                    showToast('Milestone cancelled.', 'info');
+
+                    await loadAllAdviserData();
+
+                } catch (error) {
+
+                    showToast(
+                        error.message || 'Unable to cancel milestone.',
+                        'danger'
+                    );
+
+                    cancelButton.disabled = false;
+                }
+            });
+
+            actionCell.appendChild(cancelButton);
+
+        } else {
+
+            const note = document.createElement('span');
+
+            note.className = 'small text-muted';
+            note.textContent = '--';
+
+            actionCell.appendChild(note);
+        }
+
+        row.append(
+            titleCell,
+            scopeCell,
+            dueCell,
+            statusCell,
+            actionCell
+        );
+
+        tbody.appendChild(row);
+    });
+}
+
+
+// ============================================================
+// 11. CHART.JS
+// ============================================================
+
 function renderAdviserCharts(payload) {
-  adviserCharts.forEach(c => c.destroy());
-  adviserCharts = [];
 
-  const charts = (payload && Array.isArray(payload.charts)) ? payload.charts : [];
-  if (charts.length === 0) return;
+    adviserCharts.forEach(chart => chart.destroy());
 
-  const grid = document.getElementById('adviserChartsGrid');
-  grid.innerHTML = '';
-  const palette = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed'];
+    adviserCharts = [];
 
-  charts.forEach((spec, idx) => {
-    const col = document.createElement('div');
-    col.className = charts.length > 1 ? 'col-12 col-lg-6' : 'col-12';
+    const charts = Array.isArray(payload?.charts)
+        ? payload.charts
+        : [];
 
-    const title = document.createElement('h3');
-    title.className = 'h6 fw-semibold mb-2';
-    title.textContent = spec.title || `Adviser Chart ${idx + 1}`;
+    if (!charts.length) return;
 
-    const wrap = document.createElement('div');
-    wrap.style.position = 'relative';
-    wrap.style.height = '250px';
-    wrap.style.width = '100%';
+    const grid = el('adviserChartsGrid');
 
-    const canvas = document.createElement('canvas');
-    wrap.appendChild(canvas);
-    col.append(title, wrap);
-    grid.appendChild(col);
+    grid.innerHTML = '';
 
-    if (idx === 0) {
-      document.getElementById('adviserPrimaryChartTitle').textContent = spec.title || 'Cohort Risk & Release Readiness Analytics';
+    const palette = [
+        '#2563eb',
+        '#059669',
+        '#d97706',
+        '#dc2626',
+        '#7c3aed'
+    ];
+
+    charts.forEach((spec, index) => {
+
+        const column = document.createElement('div');
+
+        column.className =
+            charts.length > 1
+                ? 'col-12 col-lg-6'
+                : 'col-12';
+
+        const title = document.createElement('h3');
+
+        title.className = 'h6 fw-semibold mb-2';
+
+        title.textContent =
+            spec.title || `Adviser Chart ${index + 1}`;
+
+        const wrapper = document.createElement('div');
+
+        wrapper.style.position = 'relative';
+        wrapper.style.height = '250px';
+        wrapper.style.width = '100%';
+
+        const canvas = document.createElement('canvas');
+
+        wrapper.appendChild(canvas);
+
+        column.append(title, wrapper);
+
+        grid.appendChild(column);
+
+        if (index === 0) {
+            el('adviserPrimaryChartTitle').textContent =
+                spec.title || 'Cohort Risk & Release Readiness Analytics';
+        }
+
+        const datasets = (
+            spec.data?.datasets || []
+        ).map((dataset, datasetIndex) => ({
+            ...dataset,
+
+            backgroundColor:
+                dataset.backgroundColor ||
+                (
+                    spec.type === 'doughnut' ||
+                    spec.type === 'pie'
+                        ? palette
+                        : 'rgba(37, 99, 235, 0.2)'
+                ),
+
+            borderColor:
+                dataset.borderColor ||
+                palette[datasetIndex % palette.length],
+
+            borderWidth: 2
+        }));
+
+        const instance = new Chart(
+            canvas.getContext('2d'),
+            {
+                type: spec.type || 'bar',
+
+                data: {
+                    labels: spec.data?.labels || [],
+                    datasets
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    }
+                }
+            }
+        );
+
+        adviserCharts.push(instance);
+    });
+}
+
+
+// ============================================================
+// 12. VIEW SUBMITTED MENTOR WORKPLACE EVALUATIONS
+// ============================================================
+
+/**
+ * Uses only submitted/finalized evaluations supplied by the Adviser
+ * dashboard service. Private Mentor drafts are not exposed.
+ */
+function openMentorEvaluationModal(studentName, evaluations) {
+
+    const title = el('mentorEvaluationStudentName');
+
+    const container = el('mentorEvaluationDetails');
+
+    title.textContent = studentName;
+
+    container.innerHTML = '';
+
+    evaluations.forEach((evaluation, index) => {
+
+        const section = document.createElement('section');
+
+        section.className = 'border rounded p-3 mb-3';
+
+        const heading = document.createElement('h4');
+
+        heading.className = 'h6 fw-bold';
+
+        heading.textContent =
+            `Workplace Evaluation ${index + 1} · ` +
+            `${evaluation.period_start || '--'} to ${evaluation.period_end || '--'}`;
+
+        const score = document.createElement('p');
+
+        score.className = 'small mb-2';
+
+        score.textContent =
+            evaluation.workplace_score_percent != null
+                ? `Workplace score: ${evaluation.workplace_score_percent}%`
+                : `Status: ${evaluation.status}`;
+
+        const comments = document.createElement('p');
+
+        comments.className = 'small text-secondary';
+
+        comments.textContent =
+            evaluation.comments || 'No overall comments supplied.';
+
+        section.append(heading, score, comments);
+
+        (evaluation.criteria || []).forEach(criterion => {
+
+            const item = document.createElement('div');
+
+            item.className = 'small border-top pt-2 mt-2';
+
+            const line = document.createElement('strong');
+
+            line.textContent =
+                `${criterion.name} · ${criterion.score ?? 'Not scored'}/` +
+                `${criterion.maximum_score} · Weight ${criterion.weight}%`;
+
+            const remarks = document.createElement('div');
+
+            remarks.className = 'text-secondary';
+
+            remarks.textContent =
+                criterion.remarks ||
+                criterion.description ||
+                '';
+
+            item.append(line, remarks);
+
+            section.appendChild(item);
+        });
+
+        container.appendChild(section);
+    });
+
+    bootstrap.Modal.getOrCreateInstance(
+        el('mentorEvaluationModal')
+    ).show();
+}
+
+
+// ============================================================
+// 13. ACADEMIC EVALUATION — CREATE OR OPEN DRAFT
+// ============================================================
+
+/**
+ * If a draft exists, retrieve its detailed rubric.
+ * Otherwise create a draft using the placement's setup endpoint.
+ *
+ * The creation endpoint requires an empty body.
+ * Active Faculty Adviser criteria must already be configured.
+ */
+async function openAcademicEvaluation(placementEntry) {
+
+    const placementId = getPlacementId(placementEntry);
+
+    if (!placementId) {
+        showToast(
+            'The selected placement has no valid database ID.',
+            'danger'
+        );
+
+        return;
     }
 
-    const datasets = (spec.data && spec.data.datasets ? spec.data.datasets : []).map((ds, dIdx) => ({
-      ...ds,
-      backgroundColor: ds.backgroundColor || (spec.type === 'doughnut' || spec.type === 'pie' ? palette : 'rgba(37, 99, 235, 0.2)'),
-      borderColor: ds.borderColor || palette[dIdx % palette.length],
-      borderWidth: 2,
-    }));
+    const existing = placementEntry.academic_evaluation || null;
 
-    const instance = new Chart(canvas.getContext('2d'), {
-      type: spec.type || 'bar',
-      data: {
-        labels: (spec.data && spec.data.labels) || [],
-        datasets,
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { position: 'bottom' } },
-      },
-    });
-    adviserCharts.push(instance);
-  });
+    const setupEndpoint =
+        placementEntry.academic_evaluation_setup_endpoint ||
+        `/api/auth/placements/${placementId}/academic-evaluations/`;
+
+    const button = document.activeElement instanceof HTMLButtonElement
+        ? document.activeElement
+        : null;
+
+    if (button) button.disabled = true;
+
+    try {
+
+        let evaluation;
+
+        if (existing?.id) {
+
+            const endpoint =
+                existing.detail_endpoint ||
+                `/api/auth/academic-evaluations/${existing.id}/`;
+
+            evaluation = unwrapResult(
+                await apiFetch(endpoint)
+            );
+
+        } else {
+
+            // Do not send final_grade or any score fields here.
+            const response = await apiFetch(
+                setupEndpoint,
+                {
+                    method: 'POST',
+                    body: {}
+                }
+            );
+
+            evaluation = unwrapResult(response);
+        }
+
+        if (!evaluation?.id || !Array.isArray(evaluation.criteria)) {
+            throw new Error(
+                'The academic evaluation response is missing its ID or configured criteria.'
+            );
+        }
+
+        activeAcademicPlacement = placementEntry;
+        activeAcademicEvaluation = evaluation;
+        activeAcademicCriteria = evaluation.criteria;
+
+        el('acadEvalPlacementId').value =
+            String(placementId);
+
+        el('acadEvalRecordId').value =
+            String(evaluation.id);
+
+        el('acadEvalStudentName').textContent =
+            getStudentName(placementEntry);
+
+        el('acadEvalStatusBadge').textContent =
+            evaluation.status || 'draft';
+
+        const isReleased =
+            evaluation.status === 'finalized' &&
+            Boolean(evaluation.released_at);
+
+        const readOnly =
+            evaluation.status !== 'draft';
+
+        renderAcademicCriteria(
+            evaluation.criteria,
+            readOnly
+        );
+
+        el('acadFeedbackInput').value =
+            evaluation.comments || '';
+
+        el('acadCalculatedGrade').textContent =
+            evaluation.final_grade_percent != null
+                ? `Backend-calculated final grade: ${evaluation.final_grade_percent}%`
+                : 'The backend calculates the final grade when it is released.';
+
+        const evidence =
+            evaluation.evidence ||
+            placementEntry.academic_evidence ||
+            {};
+
+        renderAcademicReleaseBlockers(
+            evidence,
+            isReleased
+        );
+
+        el('saveAcadDraftBtn').classList.toggle(
+            'd-none',
+            readOnly
+        );
+
+        el('releaseAcadGradeBtn').classList.toggle(
+            'd-none',
+            readOnly
+        );
+
+        el('releaseAcadGradeBtn').disabled =
+            !evidence.ready_for_release;
+
+        if (!evaluation.criteria.some(item => item.is_active)) {
+            showToast(
+                'No active Faculty Adviser academic criteria are configured. Configure the institution-approved academic rubric in Django Admin first.',
+                'warning'
+            );
+        }
+
+        academicSubmitMode = 'draft';
+
+        el('academicEvalForm').classList.remove('was-validated');
+
+        bootstrap.Modal.getOrCreateInstance(
+            el('academicEvalModal')
+        ).show();
+
+    } catch (error) {
+
+        showToast(
+            error.message || 'Unable to open the academic evaluation.',
+            'danger'
+        );
+
+    } finally {
+
+        if (button) button.disabled = false;
+    }
 }
 
-// ---------- Academic Evaluation & Release Modal ----------
-function openAcademicEvalModal(placement, existingEval, readOnly) {
-  const studentName = placement.student_name || (placement.student && placement.student.full_name) || `Student #${placement.id}`;
-  document.getElementById('acadEvalPlacementId').value = placement.id;
-  document.getElementById('acadEvalRecordId').value = existingEval ? existingEval.id : '';
-  document.getElementById('acadEvalStudentName').textContent = studentName;
-  document.getElementById('acadEvalStatusBadge').textContent = existingEval ? (existingEval.status || 'Draft') : 'New Draft';
 
-  const blockersBox = document.getElementById('acadReleaseBlockersBox');
-  const blockersList = document.getElementById('acadReleaseBlockersList');
-  blockersList.innerHTML = '';
+// ============================================================
+// 14. DYNAMIC ACADEMIC RUBRIC RENDERING
+// ============================================================
 
-  const blockers = placement.release_blockers || (existingEval && existingEval.release_blockers) || [];
-  if (Array.isArray(blockers) && blockers.length > 0 && !readOnly) {
-    blockers.forEach(b => {
-      const li = document.createElement('li');
-      li.textContent = typeof b === 'string' ? b : (b.message || b.detail || JSON.stringify(b));
-      blockersList.appendChild(li);
+/**
+ * Creates one score and remarks input for every criterion returned by
+ * the Faculty Adviser evaluation serializer.
+ *
+ * No hard-coded categories, weights, or maximum scores are created.
+ */
+function renderAcademicCriteria(criteria, readOnly) {
+
+    const container = el('academicCriteriaContainer');
+
+    container.innerHTML = '';
+
+    if (!criteria.length) {
+
+        const message = document.createElement('div');
+
+        message.className = 'col-12 alert alert-warning small mb-0';
+
+        message.textContent =
+            'No academic rubric criteria were returned. Configure the active Faculty Adviser rubric in Django Admin.';
+
+        container.appendChild(message);
+
+        return;
+    }
+
+    criteria.forEach(criterion => {
+
+        const column = document.createElement('div');
+
+        column.className = 'col-12';
+
+        const card = document.createElement('div');
+
+        card.className = 'border rounded p-3';
+
+        const header = document.createElement('div');
+
+        header.className =
+            'd-flex justify-content-between align-items-start gap-2 mb-2';
+
+        const label = document.createElement('label');
+
+        label.className = 'form-label fw-semibold mb-0';
+
+        label.htmlFor =
+            `academicCriterionScore_${criterion.id}`;
+
+        label.textContent = criterion.name;
+
+        const meta = document.createElement('span');
+
+        meta.className = 'badge text-bg-light border';
+
+        meta.textContent =
+            `Weight ${criterion.weight}% · Maximum ${criterion.maximum_score}`;
+
+        header.append(label, meta);
+
+        const description = document.createElement('p');
+
+        description.className = 'small text-secondary mb-2';
+
+        description.textContent =
+            criterion.description || 'No criterion description provided.';
+
+        const fields = document.createElement('div');
+
+        fields.className = 'row g-2';
+
+        // Score
+        const scoreColumn = document.createElement('div');
+
+        scoreColumn.className = 'col-12 col-md-4';
+
+        const score = document.createElement('input');
+
+        score.type = 'number';
+        score.className = 'form-control';
+
+        score.id = `academicCriterionScore_${criterion.id}`;
+
+        score.min = '0';
+        score.max = String(criterion.maximum_score);
+        score.step = '0.01';
+
+        score.placeholder =
+            `0 – ${criterion.maximum_score}`;
+
+        score.value = criterion.score ?? '';
+
+        score.disabled =
+            readOnly || !criterion.is_active;
+
+        score.dataset.criterionId =
+            String(criterion.id);
+
+        scoreColumn.appendChild(score);
+
+        // Criterion-specific remarks
+        const remarksColumn = document.createElement('div');
+
+        remarksColumn.className = 'col-12 col-md-8';
+
+        const remarks = document.createElement('input');
+
+        remarks.type = 'text';
+        remarks.className = 'form-control';
+
+        remarks.id =
+            `academicCriterionRemarks_${criterion.id}`;
+
+        remarks.placeholder =
+            'Criterion remarks (optional)';
+
+        remarks.value = criterion.remarks || '';
+
+        remarks.disabled =
+            readOnly || !criterion.is_active;
+
+        remarksColumn.appendChild(remarks);
+
+        fields.append(
+            scoreColumn,
+            remarksColumn
+        );
+
+        card.append(
+            header,
+            description,
+            fields
+        );
+
+        if (!criterion.is_active) {
+
+            const note = document.createElement('div');
+
+            note.className = 'small text-muted mt-2';
+
+            note.textContent =
+                'Inactive historical criterion. Displayed for reference only.';
+
+            card.appendChild(note);
+        }
+
+        column.appendChild(card);
+
+        container.appendChild(column);
     });
-    blockersBox.classList.remove('d-none');
-  } else {
-    blockersBox.classList.add('d-none');
-  }
-
-  const form = document.getElementById('academicEvalForm');
-  form.classList.remove('was-validated');
-  document.getElementById('acadReportQualityScore').value = existingEval?.report_quality_score ?? '';
-  document.getElementById('acadMilestoneScore').value = existingEval?.milestone_score ?? '';
-  document.getElementById('acadFinalGradeInput').value = existingEval?.final_grade ?? '';
-  document.getElementById('acadFeedbackInput').value = existingEval?.feedback ?? existingEval?.remarks ?? '';
-
-  form.querySelectorAll('input, textarea').forEach(el => {
-    el.disabled = readOnly;
-  });
-  document.getElementById('saveAcadDraftBtn').classList.toggle('d-none', readOnly);
-  document.getElementById('releaseAcadGradeBtn').classList.toggle('d-none', readOnly);
-
-  new bootstrap.Modal(document.getElementById('academicEvalModal')).show();
 }
 
-// ---------- Bind All Form & Filter Handlers ----------
+
+// ============================================================
+// 15. ACADEMIC RELEASE BLOCKERS
+// ============================================================
+
+function renderAcademicReleaseBlockers(evidence, alreadyReleased) {
+
+    const box = el('acadReleaseBlockersBox');
+
+    const list = el('acadReleaseBlockersList');
+
+    list.innerHTML = '';
+
+    const blockers = Array.isArray(evidence.release_blockers)
+        ? evidence.release_blockers
+        : [];
+
+    if (alreadyReleased) {
+
+        const item = document.createElement('li');
+
+        item.textContent =
+            'This academic grade has already been finalized and released.';
+
+        list.appendChild(item);
+
+        box.classList.remove('d-none', 'alert-warning');
+
+        box.classList.add('alert-success');
+
+        return;
+    }
+
+    box.classList.remove('alert-success');
+
+    box.classList.add('alert-warning');
+
+    if (!blockers.length) {
+        box.classList.add('d-none');
+        return;
+    }
+
+    blockers.forEach(blocker => {
+
+        const item = document.createElement('li');
+
+        item.textContent = String(blocker);
+
+        list.appendChild(item);
+    });
+
+    box.classList.remove('d-none');
+}
+
+
+// ============================================================
+// 16. COLLECT ACADEMIC CRITERION SCORES
+// ============================================================
+
+/**
+ * Collect only active criteria.
+ *
+ * During draft saving, partially completed scores are allowed.
+ * During final release, every active criterion must have a score.
+ */
+function collectAcademicScores(requireAll) {
+
+    const scores = [];
+
+    const missing = [];
+
+    for (const criterion of activeAcademicCriteria) {
+
+        if (!criterion.is_active) continue;
+
+        const scoreInput = el(
+            `academicCriterionScore_${criterion.id}`
+        );
+
+        const remarksInput = el(
+            `academicCriterionRemarks_${criterion.id}`
+        );
+
+        const raw = scoreInput.value.trim();
+
+        const maximum = Number(
+            criterion.maximum_score
+        );
+
+        scoreInput.setCustomValidity('');
+
+        if (!raw) {
+
+            if (requireAll) {
+                missing.push(criterion.name);
+            }
+
+            continue;
+        }
+
+        const value = Number(raw);
+
+        if (
+            !Number.isFinite(value) ||
+            value < 0 ||
+            value > maximum
+        ) {
+
+            scoreInput.setCustomValidity(
+                `Enter a score between 0 and ${maximum}.`
+            );
+
+            scoreInput.reportValidity();
+
+            throw new Error(
+                `Invalid score for ${criterion.name}.`
+            );
+        }
+
+        scores.push({
+            criterion_id: Number(criterion.id),
+            score: raw,
+            remarks: remarksInput.value.trim()
+        });
+    }
+
+    if (missing.length) {
+        throw new Error(
+            `Complete every active academic criterion before release. Missing: ${missing.join(', ')}.`
+        );
+    }
+
+    return scores;
+}
+
+
+// ============================================================
+// 17. MILESTONE GRADING MODAL
+// ============================================================
+
+function openMilestoneGradeModal(
+    submission,
+    studentName,
+    milestoneTitle
+) {
+
+    el('gradeSubmissionId').value =
+        submission.id;
+
+    el('gradeSubmissionTitle').textContent =
+        `${studentName} — ${milestoneTitle} · Attempt ${submission.attempt_number || 1}`;
+
+    el('gradeDecisionSelect').value = 'approved';
+
+    el('gradeScoreInput').value =
+        submission.score ?? '';
+
+    el('gradeMaximumScoreInput').value =
+        submission.maximum_score ?? '';
+
+    el('gradeFeedbackInput').value = '';
+
+    el('gradeScoreInput').setCustomValidity('');
+
+    el('gradeMaximumScoreInput').setCustomValidity('');
+
+    el('milestoneGradeForm').classList.remove(
+        'was-validated'
+    );
+
+    bootstrap.Modal.getOrCreateInstance(
+        el('milestoneGradeModal')
+    ).show();
+}
+
+
+// ============================================================
+// 18. EVENT BINDINGS
+// ============================================================
+
 function bindAdviserEvents() {
-  document.getElementById('refreshAdviserBtn').addEventListener('click', () => {
-    loadAllAdviserData();
-    showToast('Adviser workspace synchronized.', 'info');
-  });
 
-  document.getElementById('adviserSearchInput').addEventListener('input', debounce(renderAdviseesTable, 250));
-  document.getElementById('adviserRiskFilter').addEventListener('change', renderAdviseesTable);
+    // Refresh
+    el('refreshAdviserBtn').addEventListener(
+        'click',
+        async () => {
 
-  // 1. Weekly Report Review Form
-  const reportForm = document.getElementById('weeklyReportReviewForm');
-  reportForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const decision = document.getElementById('reportReviewDecision').value;
-    const remarksEl = document.getElementById('reportReviewRemarks');
+            const loaded = await loadAllAdviserData();
 
-    if (decision === 'revision_requested' && !remarksEl.value.trim()) {
-      remarksEl.setCustomValidity('Remarks required for revision');
-    } else {
-      remarksEl.setCustomValidity('');
-    }
+            if (loaded) {
+                showToast(
+                    'Adviser workspace refreshed.',
+                    'success'
+                );
+            }
+        }
+    );
 
-    if (!validateForm(reportForm)) return;
+    // Search and risk filters
+    el('adviserSearchInput').addEventListener(
+        'input',
+        debounce(renderAdviseesTable, 250)
+    );
 
-    const reportId = document.getElementById('reviewReportId').value;
-    const btn = document.getElementById('submitReportReviewBtn');
-    btn.disabled = true;
-    try {
-      await apiFetch(`/api/auth/weekly-reports/${reportId}/review/`, {
-        method: 'POST',
-        body: {
-          decision,
-          status: decision,
-          remarks: remarksEl.value.trim(),
-          feedback: remarksEl.value.trim(),
-        },
-      });
-      bootstrap.Modal.getInstance(document.getElementById('weeklyReportReviewModal')).hide();
-      showToast('Weekly report decision recorded!', 'success');
-      await loadAllAdviserData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+    el('adviserRiskFilter').addEventListener(
+        'change',
+        renderAdviseesTable
+    );
 
-  // 2. Create Milestone Form
-  const createMsForm = document.getElementById('createMilestoneForm');
-  createMsForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!validateForm(createMsForm)) return;
 
-    const btn = document.getElementById('submitCreateMilestoneBtn');
-    btn.disabled = true;
-    try {
-      await apiFetch('/api/auth/milestones/', {
-        method: 'POST',
-        body: {
-          placement_id: Number(document.getElementById('milestonePlacementSelect').value),
-          title: document.getElementById('milestoneTitleInput').value.trim(),
-          due_date: document.getElementById('milestoneDueDateInput').value,
-          maximum_score: Number(document.getElementById('milestoneMaxScoreInput').value),
-          description: document.getElementById('milestoneDescInput').value.trim(),
-        },
-      });
-      bootstrap.Modal.getInstance(document.getElementById('createMilestoneModal')).hide();
-      createMsForm.reset();
-      showToast('Milestone created and assigned!', 'success');
-      await loadAllAdviserData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+    // --------------------------------------------------------
+    // A. WEEKLY REPORT REVIEW
+    // --------------------------------------------------------
 
-  // 3. Grade Milestone Submission Form
-  const gradeForm = document.getElementById('milestoneGradeForm');
-  gradeForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!validateForm(gradeForm)) return;
+    el('weeklyReportReviewForm').addEventListener(
+        'submit',
+        async event => {
 
-    const subId = document.getElementById('gradeSubmissionId').value;
-    const btn = document.getElementById('submitGradeBtn');
-    btn.disabled = true;
-    try {
-      const decision = document.getElementById('gradeDecisionSelect').value;
-      await apiFetch(`/api/auth/milestone-submissions/${subId}/grade/`, {
-        method: 'POST',
-        body: {
-          decision,
-          status: decision,
-          score: Number(document.getElementById('gradeScoreInput').value),
-          feedback: document.getElementById('gradeFeedbackInput').value.trim(),
-        },
-      });
-      bootstrap.Modal.getInstance(document.getElementById('milestoneGradeModal')).hide();
-      showToast('Milestone submission graded!', 'success');
-      await loadAllAdviserData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+            event.preventDefault();
 
-  // 4. Academic Evaluation Save / Release
-  document.getElementById('saveAcadDraftBtn').addEventListener('click', () => {
-    acadSubmitMode = 'draft';
-  });
-  document.getElementById('releaseAcadGradeBtn').addEventListener('click', () => {
-    acadSubmitMode = 'release';
-  });
+            const form = el('weeklyReportReviewForm');
 
-  const acadForm = document.getElementById('academicEvalForm');
-  acadForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!validateForm(acadForm)) return;
+            const decision =
+                el('reportReviewDecision').value;
 
-    const placementId = document.getElementById('acadEvalPlacementId').value;
-    let evalId = document.getElementById('acadEvalRecordId').value;
+            const remarksInput =
+                el('reportReviewRemarks');
 
-    const payload = {
-      report_quality_score: Number(document.getElementById('acadReportQualityScore').value),
-      milestone_score: Number(document.getElementById('acadMilestoneScore').value),
-      final_grade: Number(document.getElementById('acadFinalGradeInput').value),
-      feedback: document.getElementById('acadFeedbackInput').value.trim(),
-      remarks: document.getElementById('acadFeedbackInput').value.trim(),
-    };
+            const reportId = Number(
+                el('reviewReportId').value
+            );
 
-    const draftBtn = document.getElementById('saveAcadDraftBtn');
-    const releaseBtn = document.getElementById('releaseAcadGradeBtn');
-    draftBtn.disabled = true;
-    releaseBtn.disabled = true;
+            remarksInput.setCustomValidity('');
 
-    try {
-      if (!evalId) {
-        const createRes = await apiFetch(`/api/auth/placements/${placementId}/academic-evaluations/`, {
-          method: 'POST',
-          body: payload,
-        });
-        const created = createRes.result || createRes;
-        evalId = created.id;
-      } else {
-        await apiFetch(`/api/auth/academic-evaluations/${evalId}/`, {
-          method: 'PATCH',
-          body: payload,
-        });
-      }
+            if (
+                ['revision_requested', 'rejected'].includes(decision) &&
+                !remarksInput.value.trim()
+            ) {
+                remarksInput.setCustomValidity(
+                    'Remarks are required for revision requests or rejection.'
+                );
+            }
 
-      if (acadSubmitMode === 'release' && evalId) {
-        await apiFetch(`/api/auth/academic-evaluations/${evalId}/release/`, {
-          method: 'POST',
-          body: {},
-        });
-        showToast('Final academic grade released to student!', 'success');
-      } else {
-        showToast('Academic evaluation draft saved.', 'success');
-      }
+            if (!validateForm(form)) return;
 
-      bootstrap.Modal.getInstance(document.getElementById('academicEvalModal')).hide();
-      await loadAllAdviserData();
-    } catch (err) {
-      // Surface release-readiness blockers directly inside the modal if release fails
-      const blockersBox = document.getElementById('acadReleaseBlockersBox');
-      const blockersList = document.getElementById('acadReleaseBlockersList');
-      blockersList.innerHTML = '';
-      const li = document.createElement('li');
-      li.textContent = err.message;
-      blockersList.appendChild(li);
-      blockersBox.classList.remove('d-none');
-      showToast(err.message, 'danger');
-    } finally {
-      draftBtn.disabled = false;
-      releaseBtn.disabled = false;
-    }
-  });
+            const button = el('submitReportReviewBtn');
+
+            button.disabled = true;
+
+            try {
+
+                // Django accepts exactly decision and remarks here.
+                await apiFetch(
+                    `/api/auth/weekly-reports/${reportId}/review/`,
+                    {
+                        method: 'POST',
+
+                        body: {
+                            decision,
+                            remarks: remarksInput.value.trim()
+                        }
+                    }
+                );
+
+                bootstrap.Modal.getInstance(
+                    el('weeklyReportReviewModal')
+                )?.hide();
+
+                showToast(
+                    'Weekly report review saved.',
+                    'success'
+                );
+
+                await loadAllAdviserData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to review weekly report.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // B. CREATE MILESTONE
+    // --------------------------------------------------------
+
+    el('createMilestoneForm').addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            const form = el('createMilestoneForm');
+
+            if (!validateForm(form)) return;
+
+            const placementId = Number(
+                el('milestonePlacementSelect').value
+            );
+
+            if (!placementId) {
+                showToast(
+                    'Select an advised placement.',
+                    'danger'
+                );
+                return;
+            }
+
+            const button = el('submitCreateMilestoneBtn');
+
+            button.disabled = true;
+
+            try {
+
+                // Backend accepts only:
+                // placement_id, title, description, due_date.
+                // maximum_score is NOT a Milestone field.
+                await apiFetch(
+                    '/api/auth/milestones/',
+                    {
+                        method: 'POST',
+
+                        body: {
+                            placement_id: placementId,
+                            title: el('milestoneTitleInput').value.trim(),
+                            description: el('milestoneDescInput').value.trim(),
+                            due_date: el('milestoneDueDateInput').value || null
+                        }
+                    }
+                );
+
+                bootstrap.Modal.getInstance(
+                    el('createMilestoneModal')
+                )?.hide();
+
+                form.reset();
+
+                form.classList.remove('was-validated');
+
+                showToast(
+                    'Milestone created and assigned.',
+                    'success'
+                );
+
+                await loadAllAdviserData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to create milestone.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // C. GRADE MILESTONE SUBMISSION
+    // --------------------------------------------------------
+
+    el('milestoneGradeForm').addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            const form = el('milestoneGradeForm');
+
+            if (!validateForm(form)) return;
+
+            const submissionId = Number(
+                el('gradeSubmissionId').value
+            );
+
+            const decision =
+                el('gradeDecisionSelect').value;
+
+            const feedback =
+                el('gradeFeedbackInput').value.trim();
+
+            const scoreText =
+                el('gradeScoreInput').value.trim();
+
+            const maximumText =
+                el('gradeMaximumScoreInput').value.trim();
+
+            if (
+                ['revision_requested', 'rejected'].includes(decision) &&
+                !feedback
+            ) {
+                showToast(
+                    'Feedback is required when requesting a revision or rejecting a submission.',
+                    'danger'
+                );
+
+                el('gradeFeedbackInput').focus();
+
+                return;
+            }
+
+            if (Boolean(scoreText) !== Boolean(maximumText)) {
+                showToast(
+                    'Enter both Score and Maximum Score, or leave both blank.',
+                    'danger'
+                );
+                return;
+            }
+
+            // The backend allows both score fields to be omitted.
+            // If a score is supplied, both fields are required.
+            const payload = {
+                decision,
+                feedback
+            };
+
+            if (scoreText && maximumText) {
+
+                const score = Number(scoreText);
+
+                const maximumScore = Number(maximumText);
+
+                if (
+                    !Number.isFinite(score) ||
+                    !Number.isFinite(maximumScore) ||
+                    maximumScore <= 0 ||
+                    score < 0 ||
+                    score > maximumScore
+                ) {
+                    showToast(
+                        'Score must be between zero and the Maximum Score.',
+                        'danger'
+                    );
+                    return;
+                }
+
+                payload.score = scoreText;
+
+                payload.maximum_score = maximumText;
+            }
+
+            const button = el('submitGradeBtn');
+
+            button.disabled = true;
+
+            try {
+
+                // IMPORTANT:
+                // Do not send "status". Django accepts "decision".
+                await apiFetch(
+                    `/api/auth/milestone-submissions/${submissionId}/grade/`,
+                    {
+                        method: 'POST',
+                        body: payload
+                    }
+                );
+
+                bootstrap.Modal.getInstance(
+                    el('milestoneGradeModal')
+                )?.hide();
+
+                form.reset();
+
+                form.classList.remove('was-validated');
+
+                showToast(
+                    'Milestone submission graded successfully.',
+                    'success'
+                );
+
+                await loadAllAdviserData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to grade milestone submission.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // D. ACADEMIC EVALUATION SAVE / RELEASE MODE
+    // --------------------------------------------------------
+
+    el('saveAcadDraftBtn').addEventListener(
+        'click',
+        () => {
+            academicSubmitMode = 'draft';
+        }
+    );
+
+    el('releaseAcadGradeBtn').addEventListener(
+        'click',
+        () => {
+            academicSubmitMode = 'release';
+        }
+    );
+
+    el('academicEvalForm').addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            const form = el('academicEvalForm');
+
+            if (!validateForm(form)) return;
+
+            const evaluationId = Number(
+                el('acadEvalRecordId').value
+            );
+
+            if (!evaluationId) {
+                showToast(
+                    'No academic evaluation draft is selected.',
+                    'danger'
+                );
+                return;
+            }
+
+            const comments = el('acadFeedbackInput')
+                .value.trim();
+
+            const releasing = academicSubmitMode === 'release';
+
+            if (releasing && !comments) {
+                showToast(
+                    'Overall academic feedback is required before grade release.',
+                    'danger'
+                );
+
+                el('acadFeedbackInput').focus();
+
+                return;
+            }
+
+            let scores;
+
+            try {
+                scores = collectAcademicScores(releasing);
+            } catch (error) {
+                showToast(error.message, 'danger');
+                return;
+            }
+
+            if (!comments && scores.length === 0) {
+                showToast(
+                    'Provide academic comments or at least one criterion score before saving.',
+                    'danger'
+                );
+                return;
+            }
+
+            const draftButton = el('saveAcadDraftBtn');
+
+            const releaseButton = el('releaseAcadGradeBtn');
+
+            draftButton.disabled = true;
+
+            releaseButton.disabled = true;
+
+            try {
+
+                // Django only accepts "comments" and "scores".
+                // It calculates the weighted final grade itself.
+                await apiFetch(
+                    `/api/auth/academic-evaluations/${evaluationId}/`,
+                    {
+                        method: 'PATCH',
+
+                        body: {
+                            comments,
+                            scores
+                        }
+                    }
+                );
+
+                if (releasing) {
+
+                    // Release endpoint takes an empty body.
+                    // Django checks all evidence and computes the final grade.
+                    const released = await apiFetch(
+                        `/api/auth/academic-evaluations/${evaluationId}/release/`,
+                        {
+                            method: 'POST',
+                            body: {}
+                        }
+                    );
+
+                    const result = unwrapResult(released);
+
+                    showToast(
+                        `Final academic grade released: ${result.final_grade_percent}%`,
+                        'success'
+                    );
+
+                } else {
+
+                    showToast(
+                        'Academic evaluation draft saved.',
+                        'success'
+                    );
+                }
+
+                bootstrap.Modal.getInstance(
+                    el('academicEvalModal')
+                )?.hide();
+
+                await loadAllAdviserData();
+
+            } catch (error) {
+
+                // Keep the modal open so the Adviser can see blockers.
+                const box = el('acadReleaseBlockersBox');
+
+                const list = el('acadReleaseBlockersList');
+
+                list.innerHTML = '';
+
+                const item = document.createElement('li');
+
+                item.textContent = error.message ||
+                    'The academic evaluation request could not be completed.';
+
+                list.appendChild(item);
+
+                box.classList.remove('d-none', 'alert-success');
+
+                box.classList.add('alert-warning');
+
+                showToast(
+                    error.message || 'Unable to save or release academic evaluation.',
+                    'danger'
+                );
+
+            } finally {
+
+                draftButton.disabled = false;
+
+                releaseButton.disabled = !(
+                    activeAcademicEvaluation?.evidence?.ready_for_release
+                );
+            }
+        }
+    );
 }
 
-// ---------- Helpers ----------
-function isPendingStatus(status) {
-  const norm = String(status || '').toLowerCase();
-  return norm.includes('pend') || norm.includes('submit') || norm === '';
-}
 
+// ============================================================
+// 19. DISPLAY HELPERS
+// ============================================================
+
+/**
+ * Safe status badge creation.
+ */
 function createStatusBadge(statusText) {
-  const span = document.createElement('span');
-  const norm = String(statusText || '').toLowerCase();
-  let cls = 'text-bg-secondary';
 
-  if (norm.includes('approv') || norm.includes('releas') || norm.includes('submit') || norm.includes('track')) {
-    cls = 'text-bg-success';
-  } else if (norm.includes('pend') || norm.includes('draft') || norm.includes('revis')) {
-    cls = 'text-bg-warning';
-  } else if (norm.includes('reject') || norm.includes('risk') || norm.includes('behind')) {
-    cls = 'text-bg-danger';
-  }
+    const badge = document.createElement('span');
 
-  span.className = `badge rounded-pill ${cls}`;
-  span.textContent = String(statusText || '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  return span;
+    const normalized = String(
+        statusText || ''
+    ).toLowerCase();
+
+    let colorClass = 'text-bg-secondary';
+
+    if (
+        normalized.includes('approv') ||
+        normalized.includes('releas') ||
+        normalized.includes('finalized') ||
+        normalized.includes('completed') ||
+        normalized.includes('on track') ||
+        normalized.includes('submitted')
+    ) {
+
+        colorClass = 'text-bg-success';
+
+    } else if (
+        normalized.includes('pend') ||
+        normalized.includes('draft') ||
+        normalized.includes('revision') ||
+        normalized.includes('awaiting') ||
+        normalized.includes('not configured')
+    ) {
+
+        colorClass = 'text-bg-warning';
+
+    } else if (
+        normalized.includes('reject') ||
+        normalized.includes('critical') ||
+        normalized.includes('at risk') ||
+        normalized.includes('behind')
+    ) {
+
+        colorClass = 'text-bg-danger';
+    }
+
+    badge.className =
+        `badge rounded-pill ${colorClass}`;
+
+    badge.textContent = String(statusText || 'Unknown')
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, character => character.toUpperCase());
+
+    return badge;
 }
 
+
+/**
+ * Insert a table empty-state row.
+ */
 function appendEmptyRow(tbody, colSpan, message) {
-  const tr = document.createElement('tr');
-  const td = document.createElement('td');
-  td.colSpan = colSpan;
-  td.className = 'text-center text-muted py-4';
-  td.textContent = message;
-  tr.appendChild(td);
-  tbody.appendChild(tr);
+
+    const row = document.createElement('tr');
+
+    const cell = document.createElement('td');
+
+    cell.colSpan = colSpan;
+
+    cell.className =
+        'text-center text-muted py-4';
+
+    cell.textContent = message;
+
+    row.appendChild(cell);
+
+    tbody.appendChild(row);
+}
+
+
+/**
+ * Format a date-only string without shifting it through UTC.
+ */
+function formatAdviserDate(value) {
+
+    if (!value) return '--';
+
+    const match = String(value).match(
+        /^(\d{4})-(\d{2})-(\d{2})/
+    );
+
+    if (match) {
+
+        const date = new Date(
+            Number(match[1]),
+            Number(match[2]) - 1,
+            Number(match[3])
+        );
+
+        return date.toLocaleDateString();
+    }
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? String(value)
+        : date.toLocaleDateString();
 }

@@ -1,528 +1,1657 @@
+
 /**
- * student_dashboard.js
- * Wires Student Trainee dashboard to /api/auth/ endpoints
+ * CLOCKINEDU — STUDENT DASHBOARD FRONTEND
+ *
+ * PURPOSE:
+ * Connect the Student Trainee dashboard to the existing Django APIs.
+ *
+ * BACKEND RESPONSE CONTRACT:
+ * Dashboard:
+ *   { success: true, result: { summary, placements } }
+ *
+ * List endpoints:
+ *   { success: true, count, results: [...] }
+ *
+ * Write operations:
+ *   Clock In:        placement_id
+ *   Daily Log:       attendance_id, task_description
+ *   Weekly Report:   placement_id, week_start, week_end, pdf_file
+ *   Milestone:       submission_notes and/or document
+ *
+ * GLOSSARY:
+ *
+ * Response envelope:
+ *   The outer JSON object returned by a Django view.
+ *
+ * Placement entry:
+ *   One placement and its associated progress, reports and milestones.
+ *
+ * FormData:
+ *   Browser object used for multipart form submissions and file uploads.
+ *
+ * Progress service:
+ *   Django service responsible for calculating authoritative OJT hours.
  */
 
 let activeAttendanceId = null;
+let activePlacementId = null;
+let activePlacementEntry = null;
 let chartInstances = [];
-const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB per settings.py
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const API_ROOT = '/api/auth';
+
+
+// ============================================================
+// 1. PAGE INITIALIZATION
+// ============================================================
+
+/**
+ * Initializes the Student dashboard after verifying the logged-in role.
+ */
 document.addEventListener('DOMContentLoaded', async () => {
-  const user = await initSessionUser('student');
-  if (!user) return;
+    const user = await initSessionUser('student');
 
-  await loadAllStudentData();
-  bindStudentActions();
+    if (!user) return;
+
+    await loadAllStudentData();
+    bindStudentActions();
 });
 
+
+// ============================================================
+// 2. RESPONSE HELPERS
+// ============================================================
+
+/**
+ * Extracts the inner result from the standard Django response envelope.
+ */
+function unwrapResult(payload) {
+    if (!payload || typeof payload !== 'object') {
+        return {};
+    }
+
+    return payload.result &&
+        typeof payload.result === 'object'
+        ? payload.result
+        : payload;
+}
+
+
+/**
+ * Extracts records from Django's actual list response:
+ *
+ * {
+ *   "success": true,
+ *   "count": 12,
+ *   "results": [...]
+ * }
+ */
+function extractList(payload) {
+    const data = unwrapResult(payload);
+
+    if (Array.isArray(data)) return data;
+    if (Array.isArray(data.results)) return data.results;
+    if (Array.isArray(data.items)) return data.items;
+
+    return [];
+}
+
+
+/**
+ * Selects the active placement from dashboard.placements.
+ */
+function getActivePlacementEntry(dashboard) {
+    const placements = Array.isArray(dashboard?.placements)
+        ? dashboard.placements
+        : [];
+
+    return placements.find(
+        entry => entry?.placement?.status === 'active'
+    ) || placements[0] || null;
+}
+
+
+/**
+ * Retrieves an HTML element by its ID.
+ */
+function getElement(id) {
+    return document.getElementById(id);
+}
+
+
+/**
+ * Filters a collection to the currently selected placement.
+ */
+function filterForActivePlacement(records) {
+    if (!activePlacementId) return [];
+
+    return records.filter(record =>
+        Number(record.placement_id) === activePlacementId
+    );
+}
+
+
+// ============================================================
+// 3. LOAD STUDENT DASHBOARD DATA
+// ============================================================
+
+/**
+ * Retrieves the Student dashboard, charts and individual records.
+ *
+ * Requests run concurrently using Promise.allSettled().
+ *
+ * One failed secondary request will not prevent the other
+ * successfully retrieved dashboard sections from rendering.
+ */
 async function loadAllStudentData() {
-  try {
-    const [dashboardRes, chartsRes, attendanceRes, logsRes, reportsRes, milestonesRes] = await Promise.allSettled([
-      apiFetch('/api/auth/dashboard/student/'),
-      apiFetch('/api/auth/dashboard/charts/'),
-      apiFetch('/api/auth/attendance/'),
-      apiFetch('/api/auth/daily-logs/'),
-      apiFetch('/api/auth/weekly-reports/'),
-      apiFetch('/api/auth/milestones/'),
+
+    const requests = await Promise.allSettled([
+        apiFetch(`${API_ROOT}/dashboard/student/`),
+        apiFetch(`${API_ROOT}/dashboard/charts/`),
+        apiFetch(`${API_ROOT}/attendance/`),
+        apiFetch(`${API_ROOT}/daily-logs/`),
+        apiFetch(`${API_ROOT}/weekly-reports/`),
+        apiFetch(`${API_ROOT}/milestones/`)
     ]);
 
-    const dash = dashboardRes.status === 'fulfilled' ? (dashboardRes.value.result || dashboardRes.value) : {};
-    const attendanceList = extractList(attendanceRes, dash.attendance || dash.recent_attendance);
-    const logsList = extractList(logsRes, dash.daily_logs || dash.recent_daily_logs);
-    const reportsList = extractList(reportsRes, dash.weekly_reports);
-    const milestonesList = extractList(milestonesRes, dash.milestones);
+    const [
+        dashboardResult,
+        chartResult,
+        attendanceResult,
+        dailyLogResult,
+        weeklyReportResult,
+        milestoneResult
+    ] = requests;
 
-    renderPlacementAndKPIs(dash);
-    syncClockButtons(attendanceList, dash);
-    renderLogsAndAttendanceTable(attendanceList, logsList);
-    renderWeeklyReportsTable(reportsList);
-    renderMilestonesTable(milestonesList);
+    // Dashboard response is the primary source of placement information.
+    if (dashboardResult.status !== 'fulfilled') {
+        showToast(
+            dashboardResult.reason?.message ||
+            'Unable to load the Student dashboard.',
+            'danger'
+        );
 
-    if (chartsRes.status === 'fulfilled') {
-      const chartPayload = chartsRes.value.result || chartsRes.value;
-      renderStudentCharts(chartPayload);
+        return false;
     }
-  } catch (err) {
-    showToast(err.message || 'Failed to load dashboard data.', 'danger');
-  }
-}
 
-function extractList(settledResult, fallback) {
-  if (settledResult && settledResult.status === 'fulfilled') {
-    const val = settledResult.value;
-    if (Array.isArray(val)) return val;
-    if (val && Array.isArray(val.result)) return val.result;
-    if (val && val.result && Array.isArray(val.result.items)) return val.result.items;
-  }
-  return Array.isArray(fallback) ? fallback : [];
-}
+    const dashboard = unwrapResult(dashboardResult.value);
 
-// ---------- KPI & Progress Hydration ----------
-function renderPlacementAndKPIs(dash) {
-  const placement = dash.placement || dash.active_placement || {};
-  const progress = dash.progress || dash.hours || {};
-  const risk = dash.risk || {};
-  const evaluation = dash.academic_evaluation || dash.released_grade || {};
+    activePlacementEntry = getActivePlacementEntry(dashboard);
 
-  // Placement Banner
-  const companyEl = document.getElementById('placementCompanyName');
-  const statusEl = document.getElementById('placementStatusBadge');
-  const scheduleEl = document.getElementById('placementScheduleText');
-  const supervisorEl = document.getElementById('placementSupervisorInfo');
+    activePlacementId =
+        Number(activePlacementEntry?.placement?.id) || null;
 
-  companyEl.textContent = placement.organization_name || placement.company_name || 'Active OJT Placement';
-  statusEl.textContent = formatLabel(placement.status || 'Active');
-  if (placement.start_date && placement.end_date) {
-    scheduleEl.textContent = `${placement.start_date} to ${placement.end_date}`;
-  }
+    // Extract the individual collections.
+    const attendance = attendanceResult.status === 'fulfilled'
+        ? extractList(attendanceResult.value)
+        : [];
 
-  const mentorName = placement.mentor_name || placement.industry_mentor_name || 'Assigned Mentor';
-  const adviserName = placement.adviser_name || placement.faculty_adviser_name || 'Assigned Adviser';
-  supervisorEl.textContent = `Industry Mentor: ${mentorName} · Faculty Adviser: ${adviserName}`;
+    const dailyLogs = dailyLogResult.status === 'fulfilled'
+        ? extractList(dailyLogResult.value)
+        : [];
 
-  // Hours & Progress
-  const approved = Number(progress.approved_hours ?? progress.rendered_hours ?? 0);
-  const pending = Number(progress.pending_hours ?? 0);
-  const required = Number(progress.required_hours ?? placement.required_hours ?? 0);
-  const remaining = Number(progress.remaining_hours ?? Math.max(0, required - approved));
-  const pct = required > 0
-    ? Math.min(100, Number(progress.completion_percentage ?? ((approved / required) * 100))).toFixed(1)
-    : '0.0';
+    const weeklyReports = weeklyReportResult.status === 'fulfilled'
+        ? extractList(weeklyReportResult.value)
+        : [];
 
-  document.getElementById('kpiApprovedHours').textContent = approved.toFixed(1);
-  document.getElementById('kpiRequiredHours').textContent = `of ${required} required hours`;
-  document.getElementById('kpiPendingHours').textContent = pending.toFixed(1);
-  document.getElementById('kpiRemainingHours').textContent = remaining.toFixed(1);
+    const attendanceRecords = filterForActivePlacement(attendance);
+    const dailyLogRecords = filterForActivePlacement(dailyLogs);
+    const weeklyReportRecords = filterForActivePlacement(weeklyReports);
 
-  const riskLabel = risk.status || risk.classification || dash.risk_status || 'Unclassified';
-  document.getElementById('kpiRiskStatus').textContent = formatLabel(riskLabel);
+    // Milestone submission history is included in the complete
+    // Student dashboard aggregation, not the plain milestone list.
+    const dashboardMilestones = Array.isArray(
+        activePlacementEntry?.milestones
+    )
+        ? activePlacementEntry.milestones
+        : [];
 
-  const gradeText = evaluation.final_grade != null || evaluation.score != null
-    ? `Final Grade: ${evaluation.final_grade ?? evaluation.score}`
-    : 'Final Grade: Pending Release';
-  document.getElementById('kpiGradeStatus').textContent = gradeText;
+    const milestoneRecords = dashboardMilestones.length
+        ? dashboardMilestones
+        : filterForActivePlacement(
+            milestoneResult.status === 'fulfilled'
+                ? extractList(milestoneResult.value)
+                : []
+        );
 
-  // Progress Bar
-  document.getElementById('progressPercentLabel').textContent = `${pct}%`;
-  const bar = document.getElementById('hoursProgressBar');
-  const container = document.getElementById('hoursProgressBarContainer');
-  bar.style.width = `${pct}%`;
-  container.setAttribute('aria-valuenow', pct);
-}
+    // The dashboard also supplies the five most recent weekly reports.
+    const reportRecords = weeklyReportRecords.length
+        ? weeklyReportRecords
+        : (activePlacementEntry?.recent_weekly_reports || []);
 
-// ---------- Clock-In / Clock-Out State ----------
-function syncClockButtons(attendanceList, dash) {
-  const openShift = dash.active_attendance || attendanceList.find(item => item.clock_in && !item.clock_out);
-  const clockInBtn = document.getElementById('clockInBtn');
-  const clockOutBtn = document.getElementById('clockOutBtn');
-  const shiftLabel = document.getElementById('activeShiftLabel');
+    // Render each dashboard section.
+    renderPlacementAndKPIs(
+        dashboard,
+        activePlacementEntry
+    );
 
-  if (openShift) {
-    activeAttendanceId = openShift.id;
-    clockInBtn.classList.add('d-none');
-    clockOutBtn.classList.remove('d-none');
-    shiftLabel.textContent = `Clocked in since ${formatTime(openShift.clock_in)}`;
-    shiftLabel.className = 'fw-semibold small text-success';
-  } else {
-    activeAttendanceId = null;
-    clockOutBtn.classList.add('d-none');
-    clockInBtn.classList.remove('d-none');
-    shiftLabel.textContent = 'Not clocked in';
-    shiftLabel.className = 'fw-semibold small text-secondary';
-  }
-}
+    syncClockButtons(attendanceRecords);
 
-// ---------- Tables (Strictly XSS-Safe via textContent) ----------
-function renderLogsAndAttendanceTable(attendanceList, logsList) {
-  const tbody = document.getElementById('dailyLogsTableBody');
-  const select = document.getElementById('logAttendanceSelect');
-  tbody.innerHTML = '';
-  select.innerHTML = '<option value="">Select a completed attendance shift...</option>';
+    renderLogsAndAttendanceTable(
+        attendanceRecords,
+        dailyLogRecords
+    );
 
-  const logsByAttendance = new Map();
-  logsList.forEach(log => {
-    const attId = log.attendance_id || (log.attendance && log.attendance.id);
-    if (attId) logsByAttendance.set(attId, log);
-  });
+    renderWeeklyReportsTable(reportRecords);
 
-  // Populate shift dropdown for Daily Log modal
-  attendanceList.forEach(att => {
-    if (att.clock_out) {
-      const opt = document.createElement('option');
-      opt.value = att.id;
-      opt.textContent = `${att.date || att.attendance_date || 'Shift #' + att.id} (${formatTime(att.clock_in)} - ${formatTime(att.clock_out)})`;
-      select.appendChild(opt);
-    }
-  });
+    renderMilestonesTable(milestoneRecords);
 
-  const rows = attendanceList.length > 0 ? attendanceList : logsList;
-  if (rows.length === 0) {
-    appendEmptyRow(tbody, 5, 'No attendance or daily log entries recorded yet.');
-    return;
-  }
-
-  rows.forEach(item => {
-    const tr = document.createElement('tr');
-    const log = logsByAttendance.get(item.id) || (item.tasks_completed || item.description ? item : null);
-
-    const tdDate = document.createElement('td');
-    tdDate.className = 'fw-semibold';
-    tdDate.textContent = item.date || item.attendance_date || item.log_date || '--';
-
-    const tdTime = document.createElement('td');
-    tdTime.className = 'small text-secondary';
-    tdTime.textContent = item.clock_in
-      ? `${formatTime(item.clock_in)} – ${item.clock_out ? formatTime(item.clock_out) : 'In Progress'}`
-      : 'Logged Entry';
-
-    const tdHours = document.createElement('td');
-    const hrs = item.rendered_hours ?? item.hours ?? item.total_hours;
-    tdHours.textContent = hrs != null ? `${Number(hrs).toFixed(2)} hrs` : '--';
-
-    const tdTask = document.createElement('td');
-    tdTask.className = 'small';
-    tdTask.style.maxWidth = '340px';
-    tdTask.textContent = log
-      ? (log.tasks_completed || log.activities || log.description || 'Submitted')
-      : 'No daily log submitted yet';
-
-    const tdStatus = document.createElement('td');
-    const statusText = (log && (log.status || log.review_status)) || item.status || item.review_status || 'Pending';
-    tdStatus.appendChild(createStatusBadge(statusText));
-
-    tr.append(tdDate, tdTime, tdHours, tdTask, tdStatus);
-    tbody.appendChild(tr);
-  });
-}
-
-function renderWeeklyReportsTable(reports) {
-  const tbody = document.getElementById('weeklyReportsTableBody');
-  tbody.innerHTML = '';
-
-  if (reports.length === 0) {
-    appendEmptyRow(tbody, 4, 'No weekly PDF reports uploaded yet.');
-    return;
-  }
-
-  reports.forEach(rep => {
-    const tr = document.createElement('tr');
-
-    const tdWeek = document.createElement('td');
-    tdWeek.className = 'fw-semibold';
-    tdWeek.textContent = rep.week_number ? `Week ${rep.week_number}` : `Report #${rep.id}`;
-
-    const tdDate = document.createElement('td');
-    tdDate.className = 'small text-secondary';
-    tdDate.textContent = rep.week_start_date || formatDate(rep.submitted_at || rep.created_at);
-
-    const tdStatus = document.createElement('td');
-    tdStatus.appendChild(createStatusBadge(rep.status || rep.review_status || 'Submitted'));
-
-    const tdAction = document.createElement('td');
-    tdAction.className = 'text-end';
-    const dlLink = document.createElement('a');
-    dlLink.href = `/api/auth/weekly-reports/${rep.id}/download/`;
-    dlLink.className = 'btn btn-sm btn-outline-primary';
-    dlLink.innerHTML = '<i class="bi bi-download"></i> PDF';
-    tdAction.appendChild(dlLink);
-
-    tr.append(tdWeek, tdDate, tdStatus, tdAction);
-    tbody.appendChild(tr);
-  });
-}
-
-function renderMilestonesTable(milestones) {
-  const tbody = document.getElementById('milestonesTableBody');
-  tbody.innerHTML = '';
-
-  if (milestones.length === 0) {
-    appendEmptyRow(tbody, 4, 'No milestones assigned yet.');
-    return;
-  }
-
-  milestones.forEach(ms => {
-    const tr = document.createElement('tr');
-
-    const tdTitle = document.createElement('td');
-    tdTitle.className = 'fw-semibold';
-    tdTitle.textContent = ms.title || ms.name || `Milestone #${ms.id}`;
-
-    const tdDue = document.createElement('td');
-    tdDue.className = 'small text-secondary';
-    tdDue.textContent = ms.due_date || '--';
-
-    const tdStatus = document.createElement('td');
-    const scoreStr = ms.score != null ? ` (${ms.score}/${ms.maximum_score || 100})` : '';
-    tdStatus.appendChild(createStatusBadge((ms.status || 'Open') + scoreStr));
-
-    const tdAction = document.createElement('td');
-    tdAction.className = 'text-end';
-    const statusLower = String(ms.status || '').toLowerCase();
-    if (statusLower !== 'cancelled' && statusLower !== 'approved' && statusLower !== 'completed') {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'btn btn-sm btn-primary';
-      btn.textContent = 'Submit';
-      btn.addEventListener('click', () => openMilestoneModal(ms));
-      tdAction.appendChild(btn);
+    // Chart API already supplies Chart.js-compatible datasets.
+    if (chartResult.status === 'fulfilled') {
+        renderStudentCharts(
+            unwrapResult(chartResult.value)
+        );
     } else {
-      const span = document.createElement('span');
-      span.className = 'small text-muted';
-      span.textContent = 'Closed';
-      tdAction.appendChild(span);
+        console.error(
+            'Chart request failed:',
+            chartResult.reason
+        );
     }
 
-    tr.append(tdTitle, tdDue, tdStatus, tdAction);
-    tbody.appendChild(tr);
-  });
+    // Record secondary endpoint failures for debugging.
+    const failures = [
+        ['Attendance', attendanceResult],
+        ['Daily Logs', dailyLogResult],
+        ['Weekly Reports', weeklyReportResult],
+        ['Milestones', milestoneResult]
+    ].filter(([, result]) => result.status === 'rejected');
+
+    if (failures.length) {
+        console.warn(
+            'Some Student dashboard requests failed:',
+            failures
+        );
+    }
+
+    return true;
 }
 
-// ---------- Chart.js Integration (chartjs_data_v1 Contract) ----------
-function renderStudentCharts(payload) {
-  chartInstances.forEach(c => c.destroy());
-  chartInstances = [];
 
-  const charts = (payload && Array.isArray(payload.charts)) ? payload.charts : [];
-  if (charts.length === 0) return;
+// ============================================================
+// 4. PLACEMENT AND KPI CARDS
+// ============================================================
 
-  const grid = document.getElementById('chartsGrid');
-  grid.innerHTML = '';
+/**
+ * Reads the actual Phase 7 dashboard structure:
+ *
+ * dashboard.summary
+ * dashboard.placements[0].placement
+ * dashboard.placements[0].progress
+ *
+ * It does not independently calculate OJT hours.
+ */
+function renderPlacementAndKPIs(dashboard, placementEntry) {
 
-  const palette = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#0891b2'];
+    const placement = placementEntry?.placement || {};
 
-  charts.forEach((chartSpec, idx) => {
-    const col = document.createElement('div');
-    col.className = charts.length > 1 ? 'col-12 col-lg-6' : 'col-12';
+    const progress =
+        placementEntry?.progress ||
+        dashboard?.summary?.hours ||
+        {};
 
-    const title = document.createElement('h4');
-    title.className = 'h6 fw-semibold mb-2';
-    title.textContent = chartSpec.title || `Analytics Chart ${idx + 1}`;
+    // --------------------------------------------------------
+    // PLACEMENT BANNER
+    // --------------------------------------------------------
 
-    const canvasWrap = document.createElement('div');
-    canvasWrap.style.position = 'relative';
-    canvasWrap.style.height = '260px';
-    canvasWrap.style.width = '100%';
+    const companyElement = getElement('placementCompanyName');
+    const statusElement = getElement('placementStatusBadge');
+    const scheduleElement = getElement('placementScheduleText');
+    const supervisorElement = getElement('placementSupervisorInfo');
 
-    const canvas = document.createElement('canvas');
-    canvasWrap.appendChild(canvas);
-    col.append(title, canvasWrap);
-    grid.appendChild(col);
+    if (!placementEntry) {
 
-    if (idx === 0) {
-      document.getElementById('primaryChartTitle').textContent = chartSpec.title || 'Rendered Hours & Activity Trend';
+        companyElement.textContent = 'No Active OJT Placement';
+        statusElement.textContent = 'No placement';
+        scheduleElement.textContent = '';
+
+        supervisorElement.textContent =
+            'Please contact your System Administrator about your placement assignment.';
+
+    } else {
+
+        // Backend field: placement.organization
+        companyElement.textContent =
+            placement.organization || 'Active OJT Placement';
+
+        statusElement.textContent =
+            formatLabel(placement.status || 'active');
+
+        scheduleElement.textContent = placement.start_date
+            ? `${formatDate(placement.start_date)} to ${formatDate(placement.end_date)}`
+            : '';
+
+        // Backend fields are serialized User objects.
+        const mentor =
+            placement.industry_mentor?.display_name ||
+            placement.industry_mentor?.username ||
+            'Assigned Mentor';
+
+        const adviser =
+            placement.faculty_adviser?.display_name ||
+            placement.faculty_adviser?.username ||
+            'Assigned Adviser';
+
+        supervisorElement.textContent =
+            `Industry Mentor: ${mentor} · Faculty Adviser: ${adviser}`;
     }
 
-    const datasets = (chartSpec.data && chartSpec.data.datasets ? chartSpec.data.datasets : []).map((ds, dIdx) => ({
-      ...ds,
-      backgroundColor: ds.backgroundColor || (chartSpec.type === 'doughnut' || chartSpec.type === 'pie'
-        ? palette
-        : 'rgba(37, 99, 235, 0.16)'),
-      borderColor: ds.borderColor || palette[dIdx % palette.length],
-      borderWidth: 2,
-      tension: 0.3,
-      fill: chartSpec.type === 'line',
+    // --------------------------------------------------------
+    // HOURS AND PROGRESS
+    // --------------------------------------------------------
+
+    const approved = Number(
+        progress.approved_hours ?? progress.approved ?? 0
+    );
+
+    const pending = Number(
+        progress.pending_hours ?? progress.pending ?? 0
+    );
+
+    const required = Number(
+        progress.required_hours ??
+        progress.required ??
+        placement.required_hours ??
+        0
+    );
+
+    const remaining = Number(
+        progress.remaining_hours ??
+        progress.remaining ??
+        Math.max(0, required - approved)
+    );
+
+    const percentage = Number(
+        progress.completion_percentage ?? 0
+    );
+
+    const safePercentage = Number.isFinite(percentage)
+        ? Math.max(0, Math.min(100, percentage))
+        : 0;
+
+    getElement('kpiApprovedHours').textContent =
+        approved.toFixed(1);
+
+    getElement('kpiRequiredHours').textContent =
+        `of ${required.toFixed(1)} required hours`;
+
+    getElement('kpiPendingHours').textContent =
+        pending.toFixed(1);
+
+    getElement('kpiRemainingHours').textContent =
+        remaining.toFixed(1);
+
+    // Risk classification remains unclassified unless valid
+    // institution-approved configuration exists.
+    getElement('kpiRiskStatus').textContent =
+        'Unclassified';
+
+    // Only grades returned by the backend as released are displayed.
+    const releasedEvaluations = Array.isArray(
+        placementEntry?.released_academic_evaluations
+    )
+        ? placementEntry.released_academic_evaluations
+        : [];
+
+    const latestGrade = releasedEvaluations[0] || null;
+
+    const gradeText = latestGrade?.final_grade_percent != null
+        ? `Final Grade: ${latestGrade.final_grade_percent}%`
+        : 'Final Grade: Pending Release';
+
+    getElement('kpiGradeStatus').textContent = gradeText;
+
+    // Progress bar.
+    getElement('progressPercentLabel').textContent =
+        `${safePercentage.toFixed(1)}%`;
+
+    getElement('hoursProgressBar').style.width =
+        `${safePercentage}%`;
+
+    getElement('hoursProgressBarContainer').setAttribute(
+        'aria-valuenow',
+        safePercentage.toFixed(1)
+    );
+
+    // Prevent Clock In without an active placement.
+    getElement('clockInBtn').disabled = !activePlacementId;
+}
+
+
+// ============================================================
+// 5. CLOCK-IN / CLOCK-OUT DISPLAY
+// ============================================================
+
+/**
+ * Finds an attendance session that has clocked in but not clocked out.
+ */
+function syncClockButtons(attendance) {
+
+    const openShift = attendance.find(
+        record => record.clock_in && !record.clock_out
+    ) || null;
+
+    const clockInButton = getElement('clockInBtn');
+    const clockOutButton = getElement('clockOutBtn');
+    const shiftLabel = getElement('activeShiftLabel');
+
+    if (openShift) {
+
+        activeAttendanceId = openShift.id;
+
+        clockInButton.classList.add('d-none');
+        clockOutButton.classList.remove('d-none');
+
+        shiftLabel.textContent =
+            `Clocked in since ${formatTime(openShift.clock_in)}`;
+
+        shiftLabel.className =
+            'fw-semibold small text-success';
+
+    } else {
+
+        activeAttendanceId = null;
+
+        clockOutButton.classList.add('d-none');
+        clockInButton.classList.remove('d-none');
+
+        clockInButton.disabled = !activePlacementId;
+
+        shiftLabel.textContent = 'Not clocked in';
+
+        shiftLabel.className =
+            'fw-semibold small text-secondary';
+    }
+}
+
+
+// ============================================================
+// 6. ATTENDANCE AND DAILY LOG TABLE
+// ============================================================
+
+/**
+ * Joins Attendance and DailyLog by work_date.
+ *
+ * IMPORTANT:
+ * The actual DailyLog serializer provides work_date.
+ * It does not expose attendance_id.
+ */
+function renderLogsAndAttendanceTable(attendance, dailyLogs) {
+
+    const tbody = getElement('dailyLogsTableBody');
+    const attendanceSelect = getElement('logAttendanceSelect');
+
+    tbody.innerHTML = '';
+    attendanceSelect.innerHTML = '';
+
+    const placeholder = document.createElement('option');
+
+    placeholder.value = '';
+    placeholder.textContent =
+        'Select a completed attendance shift...';
+
+    attendanceSelect.appendChild(placeholder);
+
+    // Create a lookup table using the shared work_date field.
+    const logsByDate = new Map();
+
+    dailyLogs.forEach(log => {
+        if (log.work_date) {
+            logsByDate.set(log.work_date, log);
+        }
+    });
+
+    // Add completed attendance shifts without a daily log
+    // to the daily-log submission dropdown.
+    attendance.forEach(record => {
+
+        const hasLog = logsByDate.has(record.work_date);
+
+        if (record.clock_out && !hasLog) {
+
+            const option = document.createElement('option');
+
+            option.value = record.id;
+
+            option.textContent =
+                `${formatDate(record.work_date)} ` +
+                `(${formatTime(record.clock_in)} – ${formatTime(record.clock_out)})`;
+
+            attendanceSelect.appendChild(option);
+        }
+    });
+
+    // Join attendance and daily logs.
+    const rows = attendance.map(record => ({
+        attendance: record,
+        log: logsByDate.get(record.work_date) || null
     }));
 
-    const instance = new Chart(canvas.getContext('2d'), {
-      type: chartSpec.type || 'bar',
-      data: {
-        labels: (chartSpec.data && chartSpec.data.labels) || [],
-        datasets,
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { position: 'bottom' },
-        },
-      },
+    // Preserve daily logs that do not have a matching attendance row.
+    const attendanceDates = new Set(
+        attendance.map(record => record.work_date)
+    );
+
+    dailyLogs.forEach(log => {
+
+        if (!attendanceDates.has(log.work_date)) {
+            rows.push({
+                attendance: null,
+                log
+            });
+        }
     });
-    chartInstances.push(instance);
-  });
+
+    rows.sort((a, b) => {
+
+        const dateA =
+            a.attendance?.work_date || a.log?.work_date || '';
+
+        const dateB =
+            b.attendance?.work_date || b.log?.work_date || '';
+
+        return dateB.localeCompare(dateA);
+    });
+
+    if (!rows.length) {
+        appendEmptyRow(
+            tbody,
+            5,
+            'No attendance or daily log entries recorded yet.'
+        );
+
+        return;
+    }
+
+    rows.forEach(({ attendance: record, log }) => {
+
+        const row = document.createElement('tr');
+
+        const workDate =
+            record?.work_date || log?.work_date;
+
+        // DATE
+        const dateCell = document.createElement('td');
+
+        dateCell.className = 'fw-semibold';
+        dateCell.textContent = formatDate(workDate);
+
+        // TIME IN / OUT
+        const timeCell = document.createElement('td');
+
+        timeCell.className = 'small text-secondary';
+
+        timeCell.textContent = record?.clock_in
+            ? `${formatTime(record.clock_in)} – ${
+                record.clock_out
+                    ? formatTime(record.clock_out)
+                    : 'In Progress'
+            }`
+            : 'No attendance record';
+
+        // HOURS
+        const hoursCell = document.createElement('td');
+
+        const hours = record?.rendered_hours;
+
+        hoursCell.textContent = hours != null
+            ? `${Number(hours).toFixed(2)} hrs`
+            : '--';
+
+        // TASK SUMMARY
+        const taskCell = document.createElement('td');
+
+        taskCell.className = 'small';
+        taskCell.style.maxWidth = '340px';
+
+        taskCell.textContent =
+            log?.task_description || 'No daily log submitted yet';
+
+        // STATUS
+        const statusCell = document.createElement('td');
+
+        const statusContainer = document.createElement('div');
+
+        statusContainer.className =
+            'd-flex flex-column align-items-start gap-1';
+
+        if (record) {
+            statusContainer.appendChild(
+                createStatusBadge(`Attendance: ${record.status}`)
+            );
+        }
+
+        if (log) {
+            statusContainer.appendChild(
+                createStatusBadge(`Daily Log: ${log.status}`)
+            );
+        } else {
+            statusContainer.appendChild(
+                createStatusBadge('Daily Log: Not Submitted')
+            );
+        }
+
+        statusCell.appendChild(statusContainer);
+
+        row.append(
+            dateCell,
+            timeCell,
+            hoursCell,
+            taskCell,
+            statusCell
+        );
+
+        tbody.appendChild(row);
+    });
 }
 
-// ---------- Interactive Event Handlers ----------
+
+// ============================================================
+// 7. WEEKLY REPORT TABLE
+// ============================================================
+
+/**
+ * Uses the actual WeeklyReport serializer fields:
+ *
+ * id
+ * week_start
+ * week_end
+ * uploaded_at
+ * status
+ * reviewer_remarks
+ * download_endpoint
+ */
+function renderWeeklyReportsTable(reports) {
+
+    const tbody = getElement('weeklyReportsTableBody');
+
+    tbody.innerHTML = '';
+
+    if (!reports.length) {
+        appendEmptyRow(
+            tbody,
+            4,
+            'No weekly PDF reports uploaded yet.'
+        );
+
+        return;
+    }
+
+    reports.forEach(report => {
+
+        const row = document.createElement('tr');
+
+        // REPORTING WEEK
+        const weekCell = document.createElement('td');
+
+        weekCell.className = 'fw-semibold';
+
+        weekCell.textContent =
+            `${formatDate(report.week_start)} – ${formatDate(report.week_end)}`;
+
+        // SUBMISSION DATE
+        const submittedCell = document.createElement('td');
+
+        submittedCell.className = 'small text-secondary';
+        submittedCell.textContent = formatDate(report.uploaded_at);
+
+        // STATUS
+        const statusCell = document.createElement('td');
+
+        statusCell.appendChild(
+            createStatusBadge(report.status || 'submitted')
+        );
+
+        if (report.reviewer_remarks) {
+
+            const remarks = document.createElement('div');
+
+            remarks.className = 'small text-muted mt-1';
+            remarks.textContent = report.reviewer_remarks;
+
+            statusCell.appendChild(remarks);
+        }
+
+        // PROTECTED DOWNLOAD
+        const actionCell = document.createElement('td');
+
+        actionCell.className = 'text-end';
+
+        const download = document.createElement('a');
+
+        download.href =
+            report.download_endpoint ||
+            `${API_ROOT}/weekly-reports/${report.id}/download/`;
+
+        download.className = 'btn btn-sm btn-outline-primary';
+        download.textContent = 'PDF';
+
+        download.setAttribute(
+            'aria-label',
+            `Download weekly report ${report.id}`
+        );
+
+        actionCell.appendChild(download);
+
+        row.append(
+            weekCell,
+            submittedCell,
+            statusCell,
+            actionCell
+        );
+
+        tbody.appendChild(row);
+    });
+}
+
+
+// ============================================================
+// 8. MILESTONE TABLE
+// ============================================================
+
+/**
+ * Uses the complete Student dashboard milestone data.
+ *
+ * The plain GET /milestones/ endpoint does not include submission
+ * history. The dashboard service supplies:
+ *
+ * latest_submission
+ * submission_attempt_count
+ * submission_history
+ */
+function renderMilestonesTable(milestones) {
+
+    const tbody = getElement('milestonesTableBody');
+
+    tbody.innerHTML = '';
+
+    if (!milestones.length) {
+        appendEmptyRow(
+            tbody,
+            4,
+            'No milestones assigned yet.'
+        );
+
+        return;
+    }
+
+    milestones.forEach(milestone => {
+
+        const row = document.createElement('tr');
+
+        const latest =
+            milestone.latest_submission || null;
+
+        // MILESTONE TITLE
+        const titleCell = document.createElement('td');
+
+        titleCell.className = 'fw-semibold';
+
+        titleCell.textContent =
+            milestone.title || `Milestone #${milestone.id}`;
+
+        // DUE DATE
+        const dueCell = document.createElement('td');
+
+        dueCell.className = 'small text-secondary';
+        dueCell.textContent = formatDate(milestone.due_date);
+
+        // STATUS / SCORE
+        const statusCell = document.createElement('td');
+
+        statusCell.appendChild(
+            createStatusBadge(`Milestone: ${milestone.status || 'open'}`)
+        );
+
+        if (latest) {
+
+            statusCell.appendChild(
+                createStatusBadge(`Submission: ${latest.status}`)
+            );
+
+            if (latest.score !== null && latest.score !== undefined) {
+
+                const score = document.createElement('div');
+
+                score.className = 'small text-muted mt-1';
+
+                score.textContent =
+                    `Score: ${latest.score}/${latest.maximum_score ?? 100}`;
+
+                statusCell.appendChild(score);
+            }
+
+            const attempt = document.createElement('div');
+
+            attempt.className = 'small text-muted';
+
+            attempt.textContent =
+                `Attempt ${latest.attempt_number} of ${milestone.submission_attempt_count}`;
+
+            statusCell.appendChild(attempt);
+
+            if (latest.feedback) {
+
+                const feedback = document.createElement('div');
+
+                feedback.className = 'small text-muted mt-1';
+                feedback.textContent = latest.feedback;
+
+                statusCell.appendChild(feedback);
+            }
+        }
+
+        // SUBMISSION ACTION
+        const actionCell = document.createElement('td');
+
+        actionCell.className = 'text-end';
+
+        const canSubmit =
+            milestone.status === 'open' &&
+            (
+                !latest ||
+                latest.status === 'revision_requested'
+            );
+
+        if (canSubmit) {
+
+            const button = document.createElement('button');
+
+            button.type = 'button';
+            button.className = 'btn btn-sm btn-primary';
+
+            button.textContent = latest ? 'Resubmit' : 'Submit';
+
+            button.addEventListener(
+                'click',
+                () => openMilestoneModal(milestone)
+            );
+
+            actionCell.appendChild(button);
+
+        } else {
+
+            const closed = document.createElement('span');
+
+            closed.className = 'small text-muted';
+
+            closed.textContent =
+                milestone.status === 'completed'
+                    ? 'Completed'
+                    : (
+                        latest?.status === 'pending'
+                            ? 'Awaiting review'
+                            : 'Not available'
+                    );
+
+            actionCell.appendChild(closed);
+        }
+
+        row.append(
+            titleCell,
+            dueCell,
+            statusCell,
+            actionCell
+        );
+
+        tbody.appendChild(row);
+    });
+}
+
+
+// ============================================================
+// 9. CHART.JS INTEGRATION
+// ============================================================
+
+/**
+ * Renders chart data returned by:
+ * GET /api/auth/dashboard/charts/
+ *
+ * Django provides the chart type, labels and numeric values.
+ * The frontend handles visual presentation only.
+ */
+function renderStudentCharts(payload) {
+
+    chartInstances.forEach(chart => chart.destroy());
+
+    chartInstances = [];
+
+    const charts = Array.isArray(payload?.charts)
+        ? payload.charts
+        : [];
+
+    if (!charts.length) return;
+
+    const grid = getElement('chartsGrid');
+
+    grid.innerHTML = '';
+
+    const palette = [
+        '#2563eb',
+        '#059669',
+        '#d97706',
+        '#7c3aed',
+        '#0891b2'
+    ];
+
+    charts.forEach((chartSpec, index) => {
+
+        const column = document.createElement('div');
+
+        column.className =
+            charts.length > 1
+                ? 'col-12 col-lg-6'
+                : 'col-12';
+
+        const title = document.createElement('h4');
+
+        title.className = 'h6 fw-semibold mb-2';
+
+        title.textContent =
+            chartSpec.title || `Analytics Chart ${index + 1}`;
+
+        const wrapper = document.createElement('div');
+
+        wrapper.style.position = 'relative';
+        wrapper.style.height = '260px';
+        wrapper.style.width = '100%';
+
+        const canvas = document.createElement('canvas');
+
+        wrapper.appendChild(canvas);
+
+        column.append(title, wrapper);
+
+        grid.appendChild(column);
+
+        if (index === 0) {
+
+            getElement('primaryChartTitle').textContent =
+                chartSpec.title || 'Rendered Hours & Activity Trend';
+        }
+
+        const datasets = (
+            chartSpec.data?.datasets || []
+        ).map((dataset, datasetIndex) => ({
+
+            ...dataset,
+
+            backgroundColor: dataset.backgroundColor ||
+                (
+                    chartSpec.type === 'doughnut' ||
+                    chartSpec.type === 'pie'
+                        ? palette
+                        : 'rgba(37, 99, 235, 0.16)'
+                ),
+
+            borderColor:
+                dataset.borderColor ||
+                palette[datasetIndex % palette.length],
+
+            borderWidth: 2,
+            tension: 0.3,
+            fill: chartSpec.type === 'line'
+        }));
+
+        const chart = new Chart(
+            canvas.getContext('2d'),
+            {
+                type: chartSpec.type || 'bar',
+
+                data: {
+                    labels: chartSpec.data?.labels || [],
+                    datasets
+                },
+
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+
+                    plugins: {
+                        legend: {
+                            position: 'bottom'
+                        }
+                    }
+                }
+            }
+        );
+
+        chartInstances.push(chart);
+    });
+}
+
+
+// ============================================================
+// 10. BUTTONS AND FORM SUBMISSIONS
+// ============================================================
+
+/**
+ * Connects the Student interface to the actual Django POST endpoints.
+ */
 function bindStudentActions() {
-  // Refresh button
-  document.getElementById('refreshDashboardBtn').addEventListener('click', () => {
-    loadAllStudentData();
-    showToast('Dashboard synchronized.', 'info');
-  });
 
-  // Clock In
-  document.getElementById('clockInBtn').addEventListener('click', async () => {
-    const btn = document.getElementById('clockInBtn');
-    btn.disabled = true;
-    try {
-      await apiFetch('/api/auth/attendance/clock-in/', { method: 'POST', body: {} });
-      showToast('Clocked in successfully!', 'success');
-      await loadAllStudentData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+    // --------------------------------------------------------
+    // REFRESH DASHBOARD
+    // --------------------------------------------------------
 
-  // Clock Out
-  document.getElementById('clockOutBtn').addEventListener('click', async () => {
-    if (!activeAttendanceId) return;
-    const btn = document.getElementById('clockOutBtn');
-    btn.disabled = true;
-    try {
-      await apiFetch(`/api/auth/attendance/${activeAttendanceId}/clock-out/`, { method: 'POST', body: {} });
-      showToast('Clocked out! Shift recorded.', 'success');
-      await loadAllStudentData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+    getElement('refreshDashboardBtn').addEventListener(
+        'click',
+        async () => {
 
-  // Daily Log Form
-  const dailyLogForm = document.getElementById('dailyLogForm');
-  dailyLogForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (!validateForm(dailyLogForm)) return;
+            const loaded = await loadAllStudentData();
 
-    const btn = document.getElementById('submitDailyLogBtn');
-    btn.disabled = true;
-    try {
-      const payload = {
-        attendance_id: Number(document.getElementById('logAttendanceSelect').value),
-        tasks_completed: document.getElementById('logTasksInput').value.trim(),
-        activities: document.getElementById('logTasksInput').value.trim(),
-        description: document.getElementById('logTasksInput').value.trim(),
-        learnings: document.getElementById('logLearningsInput').value.trim(),
-      };
-      await apiFetch('/api/auth/daily-logs/', { method: 'POST', body: payload });
-      bootstrap.Modal.getInstance(document.getElementById('dailyLogModal')).hide();
-      dailyLogForm.reset();
-      showToast('Daily task log submitted!', 'success');
-      await loadAllStudentData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+            if (loaded) {
+                showToast('Dashboard data refreshed.', 'success');
+            }
+        }
+    );
 
-  // Weekly Report PDF Form
-  const weeklyReportForm = document.getElementById('weeklyReportForm');
-  weeklyReportForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fileInput = document.getElementById('reportPdfFile');
-    const file = fileInput.files[0];
 
-    if (!file || !file.name.toLowerCase().endsWith('.pdf') || file.size > MAX_FILE_BYTES) {
-      fileInput.setCustomValidity('Invalid PDF');
-    } else {
-      fileInput.setCustomValidity('');
-    }
+    // --------------------------------------------------------
+    // CLOCK IN
+    // --------------------------------------------------------
 
-    if (!validateForm(weeklyReportForm)) return;
+    /**
+     * Backend requires:
+     * { placement_id: number }
+     *
+     * The previous frontend sent an empty JSON body.
+     */
+    getElement('clockInBtn').addEventListener(
+        'click',
+        async () => {
 
-    const btn = document.getElementById('submitWeeklyReportBtn');
-    btn.disabled = true;
-    try {
-      const formData = new FormData(weeklyReportForm);
-      await apiFetch('/api/auth/weekly-reports/', { method: 'POST', body: formData });
-      bootstrap.Modal.getInstance(document.getElementById('weeklyReportModal')).hide();
-      weeklyReportForm.reset();
-      showToast('Weekly PDF report uploaded!', 'success');
-      await loadAllStudentData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+            if (!activePlacementId) {
 
-  // Milestone Deliverable Form
-  const milestoneForm = document.getElementById('milestoneSubmitForm');
-  milestoneForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fileInput = document.getElementById('submissionFile');
-    const file = fileInput.files[0];
-    if (!file || file.size > MAX_FILE_BYTES) {
-      fileInput.setCustomValidity('File exceeds 10 MB');
-    } else {
-      fileInput.setCustomValidity('');
-    }
+                showToast(
+                    'No active internship placement is available.',
+                    'danger'
+                );
 
-    if (!validateForm(milestoneForm)) return;
+                return;
+            }
 
-    const milestoneId = document.getElementById('submissionMilestoneId').value;
-    const btn = document.getElementById('submitMilestoneBtn');
-    btn.disabled = true;
-    try {
-      const formData = new FormData(milestoneForm);
-      await apiFetch(`/api/auth/milestones/${milestoneId}/submissions/`, { method: 'POST', body: formData });
-      bootstrap.Modal.getInstance(document.getElementById('milestoneSubmitModal')).hide();
-      milestoneForm.reset();
-      showToast('Milestone deliverable submitted!', 'success');
-      await loadAllStudentData();
-    } catch (err) {
-      showToast(err.message, 'danger');
-    } finally {
-      btn.disabled = false;
-    }
-  });
+            const button = getElement('clockInBtn');
+
+            button.disabled = true;
+
+            try {
+
+                await apiFetch(
+                    `${API_ROOT}/attendance/clock-in/`,
+                    {
+                        method: 'POST',
+
+                        body: {
+                            placement_id: activePlacementId
+                        }
+                    }
+                );
+
+                showToast(
+                    'Clocked in successfully!',
+                    'success'
+                );
+
+                await loadAllStudentData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to clock in.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = !activePlacementId;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // CLOCK OUT
+    // --------------------------------------------------------
+
+    /**
+     * Attendance ID is supplied through the URL.
+     */
+    getElement('clockOutBtn').addEventListener(
+        'click',
+        async () => {
+
+            if (!activeAttendanceId) return;
+
+            const button = getElement('clockOutBtn');
+
+            button.disabled = true;
+
+            try {
+
+                await apiFetch(
+                    `${API_ROOT}/attendance/${activeAttendanceId}/clock-out/`,
+                    {
+                        method: 'POST',
+                        body: {}
+                    }
+                );
+
+                showToast(
+                    'Clocked out successfully. Shift recorded.',
+                    'success'
+                );
+
+                await loadAllStudentData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to clock out.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // DAILY LOG SUBMISSION
+    // --------------------------------------------------------
+
+    /**
+     * Actual backend fields:
+     * attendance_id
+     * task_description
+     *
+     * Learnings/blockers are appended to task_description because
+     * the DailyLog API has one activity-description field.
+     */
+    getElement('dailyLogForm').addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            const form = getElement('dailyLogForm');
+
+            if (!validateForm(form)) return;
+
+            const attendanceId = Number(
+                getElement('logAttendanceSelect').value
+            );
+
+            const tasks = getElement('logTasksInput').value.trim();
+
+            const learnings = getElement('logLearningsInput').value.trim();
+
+            const taskDescription = learnings
+                ? `${tasks}\n\nKey learnings / blockers:\n${learnings}`
+                : tasks;
+
+            const button = getElement('submitDailyLogBtn');
+
+            button.disabled = true;
+
+            try {
+
+                await apiFetch(
+                    `${API_ROOT}/daily-logs/`,
+                    {
+                        method: 'POST',
+
+                        body: {
+                            attendance_id: attendanceId,
+                            task_description: taskDescription
+                        }
+                    }
+                );
+
+                bootstrap.Modal.getInstance(
+                    getElement('dailyLogModal')
+                )?.hide();
+
+                form.reset();
+                form.classList.remove('was-validated');
+
+                showToast(
+                    'Daily task log submitted!',
+                    'success'
+                );
+
+                await loadAllStudentData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to submit daily log.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // WEEKLY PDF REPORT SUBMISSION
+    // --------------------------------------------------------
+
+    /**
+     * Actual backend multipart fields:
+     * placement_id
+     * week_start
+     * week_end
+     * pdf_file
+     *
+     * week_end is calculated as six calendar days after week_start.
+     */
+    getElement('weeklyReportForm').addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            const form = getElement('weeklyReportForm');
+
+            if (!validateForm(form)) return;
+
+            if (!activePlacementId) {
+
+                showToast(
+                    'No active internship placement is available.',
+                    'danger'
+                );
+
+                return;
+            }
+
+            const startDate = getElement('reportWeekStart').value;
+
+            const file = getElement('reportPdfFile').files[0];
+
+            if (
+                !file ||
+                !file.name.toLowerCase().endsWith('.pdf') ||
+                file.size > MAX_FILE_BYTES
+            ) {
+
+                getElement('reportPdfFile').setCustomValidity(
+                    'Choose a PDF file no larger than 10 MB.'
+                );
+
+                form.classList.add('was-validated');
+
+                getElement('reportPdfFile').reportValidity();
+
+                return;
+            }
+
+            getElement('reportPdfFile').setCustomValidity('');
+
+            if (!startDate) {
+
+                showToast(
+                    'Select the reporting week start date.',
+                    'danger'
+                );
+
+                return;
+            }
+
+            const endDate = addDaysToIsoDate(startDate, 6);
+
+            const formData = new FormData();
+
+            formData.append(
+                'placement_id',
+                String(activePlacementId)
+            );
+
+            formData.append('week_start', startDate);
+            formData.append('week_end', endDate);
+
+            formData.append(
+                'pdf_file',
+                file,
+                file.name
+            );
+
+            const button = getElement('submitWeeklyReportBtn');
+
+            button.disabled = true;
+
+            try {
+
+                await apiFetch(
+                    `${API_ROOT}/weekly-reports/`,
+                    {
+                        method: 'POST',
+                        body: formData
+                    }
+                );
+
+                bootstrap.Modal.getInstance(
+                    getElement('weeklyReportModal')
+                )?.hide();
+
+                form.reset();
+                form.classList.remove('was-validated');
+
+                showToast(
+                    'Weekly PDF report uploaded!',
+                    'success'
+                );
+
+                await loadAllStudentData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to upload weekly report.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
+
+
+    // --------------------------------------------------------
+    // MILESTONE SUBMISSION
+    // --------------------------------------------------------
+
+    /**
+     * Actual backend URL:
+     * /api/auth/milestones/<milestone_id>/submissions/
+     *
+     * Actual multipart fields:
+     * submission_notes (optional)
+     * document (optional)
+     *
+     * Student must provide notes, a document, or both.
+     * The milestone ID belongs in the URL, not in the POST body.
+     */
+    getElement('milestoneSubmitForm').addEventListener(
+        'submit',
+        async event => {
+
+            event.preventDefault();
+
+            const form = getElement('milestoneSubmitForm');
+
+            if (!validateForm(form)) return;
+
+            const milestoneId = Number(
+                getElement('submissionMilestoneId').value
+            );
+
+            const notes = getElement('submissionNotes').value.trim();
+
+            const file =
+                getElement('submissionFile').files[0] || null;
+
+            if (!milestoneId) {
+
+                showToast(
+                    'The selected milestone is invalid.',
+                    'danger'
+                );
+
+                return;
+            }
+
+            if (!notes && !file) {
+
+                showToast(
+                    'Provide submission notes, a document, or both.',
+                    'danger'
+                );
+
+                return;
+            }
+
+            if (file && file.size > MAX_FILE_BYTES) {
+
+                getElement('submissionFile').setCustomValidity(
+                    'The file must not exceed 10 MB.'
+                );
+
+                form.classList.add('was-validated');
+
+                getElement('submissionFile').reportValidity();
+
+                return;
+            }
+
+            getElement('submissionFile').setCustomValidity('');
+
+            const formData = new FormData();
+
+            if (notes) {
+                formData.append('submission_notes', notes);
+            }
+
+            if (file) {
+                formData.append('document', file, file.name);
+            }
+
+            const button = getElement('submitMilestoneBtn');
+
+            button.disabled = true;
+
+            try {
+
+                await apiFetch(
+                    `${API_ROOT}/milestones/${milestoneId}/submissions/`,
+                    {
+                        method: 'POST',
+                        body: formData
+                    }
+                );
+
+                bootstrap.Modal.getInstance(
+                    getElement('milestoneSubmitModal')
+                )?.hide();
+
+                form.reset();
+                form.classList.remove('was-validated');
+
+                showToast(
+                    'Milestone deliverable submitted!',
+                    'success'
+                );
+
+                await loadAllStudentData();
+
+            } catch (error) {
+
+                showToast(
+                    error.message || 'Unable to submit milestone.',
+                    'danger'
+                );
+
+            } finally {
+
+                button.disabled = false;
+            }
+        }
+    );
 }
 
+
+// ============================================================
+// 11. MILESTONE MODAL
+// ============================================================
+
+/**
+ * Opens the milestone submission modal for the selected milestone.
+ */
 function openMilestoneModal(milestone) {
-  document.getElementById('submissionMilestoneId').value = milestone.id;
-  document.getElementById('submissionMilestoneTitle').textContent = milestone.title || milestone.name || `Milestone #${milestone.id}`;
-  const modal = new bootstrap.Modal(document.getElementById('milestoneSubmitModal'));
-  modal.show();
+
+    const form = getElement('milestoneSubmitForm');
+
+    form.reset();
+    form.classList.remove('was-validated');
+
+    getElement('submissionMilestoneId').value = milestone.id;
+
+    getElement('submissionMilestoneTitle').textContent =
+        milestone.title || `Milestone #${milestone.id}`;
+
+    bootstrap.Modal.getOrCreateInstance(
+        getElement('milestoneSubmitModal')
+    ).show();
 }
 
-// ---------- Formatting Utilities ----------
+
+// ============================================================
+// 12. FORMATTING AND DISPLAY HELPERS
+// ============================================================
+
+/**
+ * Creates a status badge using textContent for safe rendering.
+ */
 function createStatusBadge(statusText) {
-  const span = document.createElement('span');
-  const norm = String(statusText || '').toLowerCase();
-  let colorClass = 'text-bg-secondary';
 
-  if (norm.includes('approv') || norm.includes('complet') || norm.includes('track')) {
-    colorClass = 'text-bg-success';
-  } else if (norm.includes('pend') || norm.includes('submit') || norm.includes('rev')) {
-    colorClass = 'text-bg-warning';
-  } else if (norm.includes('reject') || norm.includes('risk') || norm.includes('behind')) {
-    colorClass = 'text-bg-danger';
-  }
+    const badge = document.createElement('span');
 
-  span.className = `badge rounded-pill ${colorClass}`;
-  span.textContent = formatLabel(statusText);
-  return span;
+    const normalized = String(statusText || '').toLowerCase();
+
+    let colorClass = 'text-bg-secondary';
+
+    if (
+        normalized.includes('approv') ||
+        normalized.includes('complet')
+    ) {
+
+        colorClass = 'text-bg-success';
+
+    } else if (
+        normalized.includes('pend') ||
+        normalized.includes('revision') ||
+        normalized.includes('submit')
+    ) {
+
+        colorClass = 'text-bg-warning';
+
+    } else if (
+        normalized.includes('reject') ||
+        normalized.includes('cancel')
+    ) {
+
+        colorClass = 'text-bg-danger';
+    }
+
+    badge.className = `badge rounded-pill ${colorClass}`;
+    badge.textContent = formatLabel(statusText);
+
+    return badge;
 }
 
+
+/**
+ * Inserts an empty-state message into a table.
+ */
 function appendEmptyRow(tbody, colSpan, message) {
-  const tr = document.createElement('tr');
-  const td = document.createElement('td');
-  td.colSpan = colSpan;
-  td.className = 'text-center text-muted py-4';
-  td.textContent = message;
-  tr.appendChild(td);
-  tbody.appendChild(tr);
+
+    const row = document.createElement('tr');
+    const cell = document.createElement('td');
+
+    cell.colSpan = colSpan;
+    cell.className = 'text-center text-muted py-4';
+    cell.textContent = message;
+
+    row.appendChild(cell);
+    tbody.appendChild(row);
 }
 
-function formatLabel(str) {
-  return String(str || '')
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, ch => ch.toUpperCase());
+
+/**
+ * Converts snake_case values into readable labels.
+ */
+function formatLabel(value) {
+
+    return String(value || '')
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, character => character.toUpperCase());
 }
 
-function formatTime(isoOrTime) {
-  if (!isoOrTime) return '--';
-  const d = new Date(isoOrTime);
-  if (Number.isNaN(d.getTime())) return String(isoOrTime);
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Formats an ISO datetime into the browser's local time.
+ */
+function formatTime(value) {
+
+    if (!value) return '--';
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return String(value);
+    }
+
+    return date.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit'
+    });
 }
 
-function formatDate(isoStr) {
-  if (!isoStr) return '--';
-  const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return String(isoStr);
-  return d.toLocaleDateString();
+
+/**
+ * Formats YYYY-MM-DD without converting the date through UTC.
+ */
+function formatDate(value) {
+
+    if (!value) return '--';
+
+    const match = String(value).match(
+        /^(\d{4})-(\d{2})-(\d{2})/
+    );
+
+    if (match) {
+
+        const date = new Date(
+            Number(match[1]),
+            Number(match[2]) - 1,
+            Number(match[3])
+        );
+
+        return date.toLocaleDateString();
+    }
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+        ? String(value)
+        : date.toLocaleDateString();
+}
+
+
+/**
+ * Adds calendar days to a YYYY-MM-DD date.
+ */
+function addDaysToIsoDate(value, days) {
+
+    const [year, month, day] = value.split('-').map(Number);
+
+    const date = new Date(year, month - 1, day);
+
+    date.setDate(date.getDate() + days);
+
+    const yyyy = date.getFullYear();
+    const mm = String(date.getMonth() + 1).padStart(2, '0');
+    const dd = String(date.getDate()).padStart(2, '0');
+
+    return `${yyyy}-${mm}-${dd}`;
 }

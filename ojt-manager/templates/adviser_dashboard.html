@@ -74,20 +74,30 @@
 
 <!-- AJAX Filterable Advisee Risk Monitor & Academic Grade Release -->
 <div class="card-saas mb-4" id="risk-table">
-  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3" style="border-color: var(--border-subtle) !important;">
+  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3"
+    style="border-color: var(--border-subtle) !important;">
     <div>
       <h2 class="h6 fw-bold mb-0">Advisee Risk Monitor & Grade Release</h2>
-      <p class="small text-muted mb-0">Filter students by risk standing, inspect mentor evaluations, and release final academic grades</p>
+      <p class="small text-muted mb-0">Filter students by risk standing, inspect mentor evaluations, and release final
+        academic grades</p>
     </div>
 
     <div class="d-flex flex-wrap gap-2">
       <input type="search" class="form-control form-control-sm" id="adviserSearchInput"
-             placeholder="Search student or company..." style="width: 230px;" aria-label="Search advisees">
-      <select class="form-select form-select-sm" id="adviserRiskFilter" style="width: 170px;" aria-label="Filter by risk status">
+        placeholder="Search student or company..." style="width: 230px;" aria-label="Search advisees">
+      <select class="form-select form-select-sm" id="adviserRiskFilter" style="width: 190px;"
+        aria-label="Filter by risk status">
+
         <option value="all">All Risk Statuses</option>
         <option value="on_track">On Track</option>
-        <option value="behind">Behind Schedule</option>
         <option value="at_risk">At Risk</option>
+        <option value="critical">Critical</option>
+        <option value="awaiting_review">Awaiting Review</option>
+        <option value="not_configured">Not Configured</option>
+        <option value="configuration_invalid">Invalid Configuration</option>
+        <option value="not_applicable">Not Applicable</option>
+        <option value="unavailable">Unavailable</option>
+
       </select>
     </div>
   </div>
@@ -106,7 +116,9 @@
         </tr>
       </thead>
       <tbody id="adviserPlacementsBody">
-        <tr><td colspan="7" class="text-center text-muted py-4">Loading advised placements...</td></tr>
+        <tr>
+          <td colspan="7" class="text-center text-muted py-4">Loading advised placements...</td>
+        </tr>
       </tbody>
     </table>
   </div>
@@ -114,7 +126,8 @@
 
 <!-- Weekly Reports & Milestone Grading Workspace -->
 <div class="card-saas" id="grading">
-  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3" style="border-color: var(--border-subtle) !important;">
+  <div class="p-4 border-bottom d-flex justify-content-between align-items-center flex-wrap gap-3"
+    style="border-color: var(--border-subtle) !important;">
     <div>
       <h2 class="h6 fw-bold mb-0">Weekly Reports & Milestone Grading</h2>
       <p class="small text-muted mb-0">Review uploaded PDF reports, create milestones, and grade student submissions</p>
@@ -123,23 +136,30 @@
     <div class="d-flex flex-wrap align-items-center gap-2">
       <ul class="nav nav-pills" id="adviserWorkTabs" role="tablist">
         <li class="nav-item" role="presentation">
-          <button class="nav-link active btn-sm" id="adv-reports-tab" data-bs-toggle="tab" data-bs-target="#advReportsPane" type="button" role="tab" aria-controls="advReportsPane" aria-selected="true">
+          <button class="nav-link active btn-sm" id="adv-reports-tab" data-bs-toggle="tab"
+            data-bs-target="#advReportsPane" type="button" role="tab" aria-controls="advReportsPane"
+            aria-selected="true">
             Weekly Reports <span class="badge rounded-pill text-bg-light text-dark ms-1" id="advReportsBadge">0</span>
           </button>
         </li>
         <li class="nav-item" role="presentation">
-          <button class="nav-link btn-sm" id="adv-submissions-tab" data-bs-toggle="tab" data-bs-target="#advSubmissionsPane" type="button" role="tab" aria-controls="advSubmissionsPane" aria-selected="false">
+          <button class="nav-link btn-sm" id="adv-submissions-tab" data-bs-toggle="tab"
+            data-bs-target="#advSubmissionsPane" type="button" role="tab" aria-controls="advSubmissionsPane"
+            aria-selected="false">
             Submissions <span class="badge rounded-pill text-bg-light text-dark ms-1" id="advSubmissionsBadge">0</span>
           </button>
         </li>
         <li class="nav-item" role="presentation">
-          <button class="nav-link btn-sm" id="adv-milestones-tab" data-bs-toggle="tab" data-bs-target="#advMilestonesPane" type="button" role="tab" aria-controls="advMilestonesPane" aria-selected="false">
+          <button class="nav-link btn-sm" id="adv-milestones-tab" data-bs-toggle="tab"
+            data-bs-target="#advMilestonesPane" type="button" role="tab" aria-controls="advMilestonesPane"
+            aria-selected="false">
             Milestones
           </button>
         </li>
       </ul>
 
-      <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal" data-bs-target="#createMilestoneModal">
+      <button type="button" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" data-bs-toggle="modal"
+        data-bs-target="#createMilestoneModal">
         <i class="bi bi-plus-lg"></i> New Milestone
       </button>
     </div>
@@ -160,7 +180,9 @@
             </tr>
           </thead>
           <tbody id="adviserReportsBody">
-            <tr><td colspan="5" class="text-center text-muted py-4">Loading weekly reports...</td></tr>
+            <tr>
+              <td colspan="5" class="text-center text-muted py-4">Loading weekly reports...</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -180,7 +202,9 @@
             </tr>
           </thead>
           <tbody id="adviserSubmissionsBody">
-            <tr><td colspan="5" class="text-center text-muted py-4">Loading milestone submissions...</td></tr>
+            <tr>
+              <td colspan="5" class="text-center text-muted py-4">Loading milestone submissions...</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -200,7 +224,9 @@
             </tr>
           </thead>
           <tbody id="adviserMilestonesBody">
-            <tr><td colspan="5" class="text-center text-muted py-4">Loading milestones...</td></tr>
+            <tr>
+              <td colspan="5" class="text-center text-muted py-4">Loading milestones...</td>
+            </tr>
           </tbody>
         </table>
       </div>
@@ -209,7 +235,8 @@
 </div>
 
 <!-- ===== Modal 1: Review Weekly PDF Report ===== -->
-<div class="modal fade" id="weeklyReportReviewModal" tabindex="-1" aria-labelledby="weeklyReportReviewModalLabel" aria-hidden="true">
+<div class="modal fade" id="weeklyReportReviewModal" tabindex="-1" aria-labelledby="weeklyReportReviewModalLabel"
+  aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow">
       <div class="modal-header">
@@ -236,7 +263,7 @@
           <div class="mb-0">
             <label for="reportReviewRemarks" class="form-label">Adviser Feedback</label>
             <textarea class="form-control" id="reportReviewRemarks" name="remarks" rows="3"
-                      placeholder="Provide feedback or required revisions..."></textarea>
+              placeholder="Provide feedback or required revisions..."></textarea>
             <div class="invalid-feedback">Please explain the required revisions.</div>
           </div>
         </div>
@@ -249,106 +276,219 @@
   </div>
 </div>
 
+
 <!-- ===== Modal 2: Create New Milestone ===== -->
-<div class="modal fade" id="createMilestoneModal" tabindex="-1" aria-labelledby="createMilestoneModalLabel" aria-hidden="true">
+<div class="modal fade" id="createMilestoneModal" tabindex="-1" aria-labelledby="createMilestoneModalLabel"
+  aria-hidden="true">
+
   <div class="modal-dialog modal-dialog-centered">
+
     <div class="modal-content border-0 shadow">
+
       <div class="modal-header">
-        <h3 class="modal-title h5 fw-bold" id="createMilestoneModalLabel">Create OJT / Capstone Milestone</h3>
+        <h3 class="modal-title h5 fw-bold" id="createMilestoneModalLabel">
+          Create OJT / Capstone Milestone
+        </h3>
+
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
+
       <form id="createMilestoneForm" novalidate>
+
         <div class="modal-body">
+
           <div class="mb-3">
-            <label for="milestonePlacementSelect" class="form-label">Advisee Placement</label>
+            <label for="milestonePlacementSelect" class="form-label">
+              Advisee Placement
+            </label>
+
             <select class="form-select" id="milestonePlacementSelect" name="placement_id" required>
               <option value="">Select student placement...</option>
             </select>
-            <div class="invalid-feedback">Please select a placement.</div>
+
+            <div class="invalid-feedback">
+              Please select a placement.
+            </div>
           </div>
 
           <div class="mb-3">
-            <label for="milestoneTitleInput" class="form-label">Milestone Title</label>
+            <label for="milestoneTitleInput" class="form-label">
+              Milestone Title
+            </label>
+
             <input type="text" class="form-control" id="milestoneTitleInput" name="title"
-                   placeholder="e.g. Midterm System Architecture Deliverable" required>
-            <div class="invalid-feedback">Please enter a milestone title.</div>
+              placeholder="e.g. Midterm System Architecture Deliverable" required>
+
+            <div class="invalid-feedback">
+              Please enter a milestone title.
+            </div>
           </div>
 
-          <div class="row g-3 mb-3">
-            <div class="col-7">
-              <label for="milestoneDueDateInput" class="form-label">Due Date</label>
-              <input type="date" class="form-control" id="milestoneDueDateInput" name="due_date" required>
-              <div class="invalid-feedback">Select a due date.</div>
-            </div>
-            <div class="col-5">
-              <label for="milestoneMaxScoreInput" class="form-label">Max Score</label>
-              <input type="number" class="form-control" id="milestoneMaxScoreInput" name="maximum_score" value="100" min="1" max="1000" required>
-              <div class="invalid-feedback">Enter a valid max score.</div>
+          <div class="mb-3">
+            <label for="milestoneDueDateInput" class="form-label">
+              Due Date
+            </label>
+
+            <input type="date" class="form-control" id="milestoneDueDateInput" name="due_date" required>
+
+            <div class="invalid-feedback">
+              Select a due date.
             </div>
           </div>
 
           <div class="mb-0">
-            <label for="milestoneDescInput" class="form-label">Instructions / Deliverable Scope</label>
+            <label for="milestoneDescInput" class="form-label">
+              Instructions / Deliverable Scope
+            </label>
+
             <textarea class="form-control" id="milestoneDescInput" name="description" rows="3" required
-                      placeholder="Specify expected file formats and evaluation criteria..."></textarea>
-            <div class="invalid-feedback">Please provide milestone instructions.</div>
+              placeholder="Specify expected deliverables and submission requirements..."></textarea>
+
+            <div class="invalid-feedback">
+              Please provide milestone instructions.
+            </div>
           </div>
+
         </div>
+
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="submitCreateMilestoneBtn">Create Milestone</button>
+
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+            Cancel
+          </button>
+
+          <button type="submit" class="btn btn-primary" id="submitCreateMilestoneBtn">
+            Create Milestone
+          </button>
+
         </div>
+
       </form>
+
     </div>
+
   </div>
 </div>
 
+
+
 <!-- ===== Modal 3: Grade Milestone Submission ===== -->
-<div class="modal fade" id="milestoneGradeModal" tabindex="-1" aria-labelledby="milestoneGradeModalLabel" aria-hidden="true">
+<div class="modal fade" id="milestoneGradeModal" tabindex="-1" aria-labelledby="milestoneGradeModalLabel"
+  aria-hidden="true">
+
   <div class="modal-dialog modal-dialog-centered">
+
     <div class="modal-content border-0 shadow">
+
       <div class="modal-header">
-        <h3 class="modal-title h5 fw-bold" id="milestoneGradeModalLabel">Grade Milestone Submission</h3>
+        <h3 class="modal-title h5 fw-bold" id="milestoneGradeModalLabel">
+          Grade Milestone Submission
+        </h3>
+
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
+
       <form id="milestoneGradeForm" novalidate>
+
         <input type="hidden" id="gradeSubmissionId">
+
         <div class="modal-body">
-          <p class="small text-secondary mb-3">Grading: <strong id="gradeSubmissionTitle">Submission</strong></p>
+
+          <p class="small text-secondary mb-3">
+            Grading:
+            <strong id="gradeSubmissionTitle">
+              Submission
+            </strong>
+          </p>
+
+          <div class="mb-3">
+            <label for="gradeDecisionSelect" class="form-label">
+              Grading Decision
+            </label>
+
+            <select class="form-select" id="gradeDecisionSelect" name="decision" required>
+
+              <option value="approved">
+                Approve Submission
+              </option>
+
+              <option value="revision_requested">
+                Request Revision
+              </option>
+
+              <option value="rejected">
+                Reject Submission
+              </option>
+
+            </select>
+          </div>
 
           <div class="row g-3 mb-3">
+
             <div class="col-6">
-              <label for="gradeDecisionSelect" class="form-label">Outcome</label>
-              <select class="form-select" id="gradeDecisionSelect" name="decision" required>
-                <option value="approved">Approve & Grade</option>
-                <option value="revision_requested">Request Revision</option>
-              </select>
+              <label for="gradeScoreInput" class="form-label">
+                Score
+              </label>
+
+              <input type="number" class="form-control" id="gradeScoreInput" name="score" min="0" step="0.01"
+                placeholder="Score">
+
+              <div class="form-text">
+                Optional, but enter it together with a maximum score.
+              </div>
             </div>
+
             <div class="col-6">
-              <label for="gradeScoreInput" class="form-label">Score</label>
-              <input type="number" class="form-control" id="gradeScoreInput" name="score" min="0" step="0.5" required>
-              <div class="invalid-feedback">Enter a valid numeric score.</div>
+              <label for="gradeMaximumScoreInput" class="form-label">
+                Maximum Score
+              </label>
+
+              <input type="number" class="form-control" id="gradeMaximumScoreInput" name="maximum_score" min="0.01"
+                step="0.01" placeholder="Maximum">
+
             </div>
+
           </div>
 
           <div class="mb-0">
-            <label for="gradeFeedbackInput" class="form-label">Grading Rubric Notes</label>
-            <textarea class="form-control" id="gradeFeedbackInput" name="feedback" rows="3" required
-                      placeholder="Provide evaluation feedback for the student..."></textarea>
-            <div class="invalid-feedback">Please enter grading feedback.</div>
+
+            <label for="gradeFeedbackInput" class="form-label">
+              Grading Feedback
+            </label>
+
+            <textarea class="form-control" id="gradeFeedbackInput" name="feedback" rows="3"
+              placeholder="Provide evaluation feedback or required revisions..."></textarea>
+
+            <div class="form-text">
+              Feedback is required when requesting a revision or rejecting a submission.
+            </div>
+
           </div>
+
         </div>
+
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="submitGradeBtn">Submit Grade</button>
+
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+            Cancel
+          </button>
+
+          <button type="submit" class="btn btn-primary" id="submitGradeBtn">
+            Submit Grading Decision
+          </button>
+
         </div>
+
       </form>
+
     </div>
+
   </div>
 </div>
 
 <!-- ===== Modal 4: Academic Evaluation & Final Grade Release ===== -->
-<div class="modal fade" id="academicEvalModal" tabindex="-1" aria-labelledby="academicEvalModalLabel" aria-hidden="true">
+<div class="modal fade" id="academicEvalModal" tabindex="-1" aria-labelledby="academicEvalModalLabel"
+  aria-hidden="true">
   <div class="modal-dialog modal-lg modal-dialog-centered">
     <div class="modal-content border-0 shadow">
       <div class="modal-header">
@@ -376,17 +516,20 @@
           <div class="row g-3 mb-3">
             <div class="col-12 col-sm-4">
               <label for="acadReportQualityScore" class="form-label">Report Quality (1–100)</label>
-              <input type="number" class="form-control" id="acadReportQualityScore" name="report_quality_score" min="1" max="100" required>
+              <input type="number" class="form-control" id="acadReportQualityScore" name="report_quality_score" min="1"
+                max="100" required>
               <div class="invalid-feedback">1–100 required.</div>
             </div>
             <div class="col-12 col-sm-4">
               <label for="acadMilestoneScore" class="form-label">Milestone Mastery (1–100)</label>
-              <input type="number" class="form-control" id="acadMilestoneScore" name="milestone_score" min="1" max="100" required>
+              <input type="number" class="form-control" id="acadMilestoneScore" name="milestone_score" min="1" max="100"
+                required>
               <div class="invalid-feedback">1–100 required.</div>
             </div>
             <div class="col-12 col-sm-4">
               <label for="acadFinalGradeInput" class="form-label">Final Academic Grade</label>
-              <input type="number" class="form-control" id="acadFinalGradeInput" name="final_grade" min="1" max="100" step="0.01" required>
+              <input type="number" class="form-control" id="acadFinalGradeInput" name="final_grade" min="1" max="100"
+                step="0.01" required>
               <div class="invalid-feedback">Enter final numeric grade.</div>
             </div>
           </div>
@@ -394,7 +537,7 @@
           <div class="mb-0">
             <label for="acadFeedbackInput" class="form-label">Faculty Adviser Final Remarks</label>
             <textarea class="form-control" id="acadFeedbackInput" name="feedback" rows="3" minlength="10" required
-                      placeholder="Final academic assessment remarks..."></textarea>
+              placeholder="Final academic assessment remarks..."></textarea>
             <div class="invalid-feedback">Please provide at least 10 characters of final remarks.</div>
           </div>
         </div>
@@ -411,8 +554,73 @@
     </div>
   </div>
 </div>
+
+
+<!-- ===== Modal: Submitted Mentor Workplace Evaluation ===== -->
+<div class="modal fade"
+     id="mentorEvaluationModal"
+     tabindex="-1"
+     aria-labelledby="mentorEvaluationModalLabel"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+
+        <div class="modal-content border-0 shadow">
+
+            <div class="modal-header">
+
+                <h3 class="modal-title h5 fw-bold"
+                    id="mentorEvaluationModalLabel">
+                    Submitted Workplace Evaluation
+                </h3>
+
+                <button type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Close"></button>
+
+            </div>
+
+            <div class="modal-body">
+
+                <div class="mb-3">
+                    <div class="small text-muted">
+                        Student Trainee
+                    </div>
+
+                    <div class="fw-bold"
+                         id="mentorEvaluationStudentName">
+                        --
+                    </div>
+                </div>
+
+                <div id="mentorEvaluationDetails">
+
+                    <div class="text-muted small">
+                        No submitted evaluation details available.
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="modal-footer">
+
+                <button type="button"
+                        class="btn btn-outline-secondary"
+                        data-bs-dismiss="modal">
+                    Close
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+</div>
+
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'js/adviser_dashboard.js' %}"></script>
+<script src="{% static 'js/adviser_dashboard.js' %}?v=20261211-adviser-api-fix-1"></script>
 {% endblock %}

@@ -248,79 +248,177 @@
   </div>
 </div>
 
+
 <!-- ===== Modal 2: Upload Weekly PDF Report ===== -->
-<div class="modal fade" id="weeklyReportModal" tabindex="-1" aria-labelledby="weeklyReportModalLabel" aria-hidden="true">
+<div class="modal fade" id="weeklyReportModal"
+     tabindex="-1"
+     aria-labelledby="weeklyReportModalLabel"
+     aria-hidden="true">
+
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow">
+
       <div class="modal-header">
-        <h4 class="modal-title h5 fw-bold" id="weeklyReportModalLabel">Upload Weekly Report (PDF)</h4>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <h4 class="modal-title h5 fw-bold"
+            id="weeklyReportModalLabel">
+          Upload Weekly Report (PDF)
+        </h4>
+
+        <button type="button"
+                class="btn-close"
+                data-bs-dismiss="modal"
+                aria-label="Close"></button>
       </div>
+
       <form id="weeklyReportForm" novalidate>
+
         <div class="modal-body">
-          <div class="row g-3 mb-3">
-            <div class="col-6">
-              <label for="reportWeekNumber" class="form-label">Week Number</label>
-              <input type="number" class="form-control" id="reportWeekNumber" name="week_number" min="1" max="52" required>
-              <div class="invalid-feedback">Enter a valid week number.</div>
-            </div>
-            <div class="col-6">
-              <label for="reportWeekStart" class="form-label">Week Start Date</label>
-              <input type="date" class="form-control" id="reportWeekStart" name="week_start_date" required>
-              <div class="invalid-feedback">Select the week start date.</div>
-            </div>
-          </div>
+
           <div class="mb-3">
-            <label for="reportSummary" class="form-label">Weekly Summary</label>
-            <textarea class="form-control" id="reportSummary" name="summary" rows="3" required
-                      placeholder="Brief overview of weekly progress..."></textarea>
-            <div class="invalid-feedback">Please provide a short summary.</div>
+            <label for="reportWeekStart" class="form-label">
+              Reporting Week Start Date
+            </label>
+
+            <input type="date"
+                   class="form-control"
+                   id="reportWeekStart"
+                   name="week_start"
+                   required>
+
+            <div class="form-text">
+              The reporting period covers seven calendar days
+              beginning on the selected date.
+            </div>
+
+            <div class="invalid-feedback">
+              Please select the reporting week start date.
+            </div>
           </div>
+
           <div class="mb-0">
-            <label for="reportPdfFile" class="form-label">Report Document (.pdf, max 10 MB)</label>
-            <input type="file" class="form-control" id="reportPdfFile" name="pdf_file" accept="application/pdf,.pdf" required>
-            <div class="invalid-feedback" id="reportFileFeedback">Please attach a valid PDF file under 10 MB.</div>
+            <label for="reportPdfFile" class="form-label">
+              Report Document (PDF, maximum 10 MB)
+            </label>
+
+            <input type="file"
+                   class="form-control"
+                   id="reportPdfFile"
+                   name="pdf_file"
+                   accept="application/pdf,.pdf"
+                   required>
+
+            <div class="invalid-feedback" id="reportFileFeedback">
+              Please attach a valid PDF file under 10 MB.
+            </div>
           </div>
+
         </div>
+
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="submitWeeklyReportBtn">Upload Report</button>
+
+          <button type="button"
+                  class="btn btn-outline-secondary"
+                  data-bs-dismiss="modal">
+            Cancel
+          </button>
+
+          <button type="submit"
+                  class="btn btn-primary"
+                  id="submitWeeklyReportBtn">
+            Upload Report
+          </button>
+
         </div>
       </form>
+
     </div>
   </div>
 </div>
 
+
+
 <!-- ===== Modal 3: Submit Milestone Deliverable ===== -->
-<div class="modal fade" id="milestoneSubmitModal" tabindex="-1" aria-labelledby="milestoneSubmitModalLabel" aria-hidden="true">
+<div class="modal fade" id="milestoneSubmitModal"
+     tabindex="-1"
+     aria-labelledby="milestoneSubmitModalLabel"
+     aria-hidden="true">
+
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content border-0 shadow">
+
       <div class="modal-header">
-        <h4 class="modal-title h5 fw-bold" id="milestoneSubmitModalLabel">Submit Milestone Deliverable</h4>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        <h4 class="modal-title h5 fw-bold"
+            id="milestoneSubmitModalLabel">
+          Submit Milestone Deliverable
+        </h4>
+
+        <button type="button"
+                class="btn-close"
+                data-bs-dismiss="modal"
+                aria-label="Close"></button>
       </div>
+
       <form id="milestoneSubmitForm" novalidate>
-        <input type="hidden" id="submissionMilestoneId" name="milestone_id">
+
+        <input type="hidden" id="submissionMilestoneId">
+
         <div class="modal-body">
-          <p class="small text-secondary mb-3">Submitting for: <strong id="submissionMilestoneTitle">Milestone</strong></p>
+
+          <p class="small text-secondary mb-3">
+            Submitting for:
+            <strong id="submissionMilestoneTitle">
+              Milestone
+            </strong>
+          </p>
+
           <div class="mb-3">
-            <label for="submissionNotes" class="form-label">Submission Notes</label>
-            <textarea class="form-control" id="submissionNotes" name="notes" rows="3" required
+            <label for="submissionNotes" class="form-label">
+              Submission Notes
+            </label>
+
+            <textarea class="form-control"
+                      id="submissionNotes"
+                      name="submission_notes"
+                      rows="3"
                       placeholder="Describe your attached deliverable or revision updates..."></textarea>
-            <div class="invalid-feedback">Please add notes for your Faculty Adviser.</div>
           </div>
+
           <div class="mb-0">
-            <label for="submissionFile" class="form-label">Attachment (PDF, Office Doc, or Image, max 10 MB)</label>
-            <input type="file" class="form-control" id="submissionFile" name="file"
-                   accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg" required>
-            <div class="invalid-feedback">Please attach a supported file under 10 MB.</div>
+            <label for="submissionFile" class="form-label">
+              Attachment (PDF, Office Document, or Image, maximum 10 MB)
+            </label>
+
+            <input type="file"
+                   class="form-control"
+                   id="submissionFile"
+                   name="document"
+                   accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.png,.jpg,.jpeg">
+
+            <div class="form-text">
+              You may submit notes, an attachment, or both.
+            </div>
+
           </div>
+
         </div>
+
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="submitMilestoneBtn">Submit Deliverable</button>
+
+          <button type="button"
+                  class="btn btn-outline-secondary"
+                  data-bs-dismiss="modal">
+            Cancel
+          </button>
+
+          <button type="submit"
+                  class="btn btn-primary"
+                  id="submitMilestoneBtn">
+            Submit Deliverable
+          </button>
+
         </div>
       </form>
+
     </div>
   </div>
 </div>

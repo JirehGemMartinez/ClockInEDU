@@ -1,7 +1,7 @@
 # ClockInEDU — Automated Internship & Capstone Tracking System (OJT Manager)
 
 **Repository:** https://github.com/JirehGemMartinez/ClockInEDU.git  
-**Course / Subject:** `[Insert Course Code & Subject Title]`  
+**Course / Subject:** `ICT 07: WEB DESIGN AND DEVELOPMENT`  
 **Team Members:**
 * **Frontend & UI/UX:** Jireh Gem Martinez (`@JirehGemMartinez`)
 * **Backend & Database Architecture:** Yestin De Almero (`@Echo9090`)
